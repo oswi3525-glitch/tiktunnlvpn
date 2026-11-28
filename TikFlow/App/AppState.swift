@@ -109,7 +109,12 @@ final class AppState: ObservableObject {
         let generation = setupGeneration
         configError = nil
         do {
-            let cfg = setupConfig ?? try await VPNConfigurationProvider().loadConfiguration()
+            let cfg: TunnelConfiguration
+            if let cached = setupConfig {
+                cfg = cached
+            } else {
+                cfg = try await VPNConfigurationProvider().loadConfiguration()
+            }
             guard generation == setupGeneration else { return }
             setupConfig = cfg
             try await vpn.installConfiguration(config: cfg)

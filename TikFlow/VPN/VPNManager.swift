@@ -78,7 +78,7 @@ final class VPNManager: ObservableObject {
             forName: .NEVPNConfigurationChange, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                await self?.load()
+                await self?.checkConfiguration()
             }
         }
         Task { await checkConfiguration() }
