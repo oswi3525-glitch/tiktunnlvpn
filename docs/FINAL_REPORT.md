@@ -74,7 +74,7 @@ On-device tests (login, tunnel, Wi-Fi/cellular handover, DNS leak, IPv6 leak, me
 3. Install via Apple Configurator / Xcode Devices / Sideloadly.
 
 ## 12. IPA location
-- Release: `https://github.com/oswi3525-glitch/tiktunnlvpn/releases/tag/v27`
+- Release: `https://github.com/oswi3525-glitch/tiktunnlvpn/releases/tag/v28`
 - Asset: `TikFlow-unsigned.ipa` (~503 KB)
 - Workflow artifact name: `TikFlow-unsigned-IPA`
 - Runner-side path at build time: `$RUNNER_TEMP/TikFlow-unsigned.ipa`

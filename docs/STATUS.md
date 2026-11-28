@@ -1,8 +1,9 @@
 # Status — Completed vs Missing
 
 ## Build status
-- GitHub Actions run `46105238005` passed with Xcode 16.4 on `macos-15`; 5/5 unit tests passed.
-- Unsigned IPA published to GitHub Release `v27` as `TikFlow-unsigned.ipa`.
+- GitHub Actions run `46105970487` passed with Xcode 16.4 on `macos-15`; 5/5 unit tests passed.
+- Unsigned IPA published to GitHub Release `v28` as `TikFlow-unsigned.ipa`.
+- App version `0.1.0`; each signed-in account shows its own VLESS UUID on the dashboard.
 - Still not installed or run on an iPhone 11; signing and device tests remain with the user.
 
 ## Completed (compiled; not device-verified)
