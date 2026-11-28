@@ -43,8 +43,14 @@ struct TunnelMetrics: Codable, Sendable, Equatable {
     }
 }
 
+private final class UserDefaultsBox: @unchecked Sendable {
+    let value: UserDefaults
+    init(_ value: UserDefaults) { self.value = value }
+}
+
 enum SharedStore {
-    static let defaults = UserDefaults(suiteName: TikFlowConstants.appGroup) ?? .standard
+    private static let box = UserDefaultsBox(UserDefaults(suiteName: TikFlowConstants.appGroup) ?? .standard)
+    static var defaults: UserDefaults { box.value }
 
     static func saveConfig(_ config: TunnelConfiguration) {
         guard let data = try? JSONEncoder().encode(config) else { return }

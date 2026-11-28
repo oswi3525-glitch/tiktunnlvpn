@@ -1,11 +1,11 @@
 import Foundation
-import Darwin
 import NetworkExtension
 
-actor PacketProcessor {
+final class PacketProcessor: @unchecked Sendable {
     private let config: TunnelConfiguration
     private let packetFlow: NEPacketTunnelFlow
     private let metrics: TunnelMetricsCollector
+    private let lock = NSLock()
     private var tcpFlows: [String: TCPFlow] = [:]
     private var udpFlows: [String: UDPFlow] = [:]
     private var readTask: Task<Void, Never>?
@@ -44,9 +44,13 @@ actor PacketProcessor {
 
     func stop() {
         readTask?.cancel(); publishTask?.cancel(); cleanupTask?.cancel()
-        for (_, f) in tcpFlows { Task { await f.close() } }
-        for (_, f) in udpFlows { Task { await f.close() } }
+        lock.lock()
+        let tcp = Array(tcpFlows.values)
+        let udp = Array(udpFlows.values)
         tcpFlows.removeAll(); udpFlows.removeAll()
+        lock.unlock()
+        for f in tcp { Task { await f.close() } }
+        for f in udp { Task { await f.close() } }
     }
 
     private func readPackets() async -> ([Data], [NSNumber]) {
@@ -58,7 +62,7 @@ actor PacketProcessor {
     }
 
     private func inject(_ packet: Data) {
-        let family = packet.first.map { $0 >> 4 == 6 ? AF_INET6 : AF_INET } ?? AF_INET
+        let family: Int32 = packet.first.map { $0 >> 4 == 6 ? 30 : 2 } ?? 2
         packetFlow.writePackets([packet], withProtocols: [NSNumber(value: family)])
         metrics.record(directionIn: true, bytes: packet.count)
     }
@@ -73,6 +77,7 @@ actor PacketProcessor {
             guard let seg = try? TCPSegment.parse(parsed.payload) else { return }
             let key = "\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
             let flow: TCPFlow
+            lock.lock()
             if let existing = tcpFlows[key] {
                 flow = existing
             } else {
@@ -81,14 +86,16 @@ actor PacketProcessor {
                                onBytes: { _, _ in })
                 tcpFlows[key] = flow
             }
+            lock.unlock()
             await flow.handleClient(seg)
             if seg.flags & TCPSegment.fin != 0 || seg.flags & TCPSegment.rst != 0 {
-                tcpFlows.removeValue(forKey: key)
+                lock.lock(); tcpFlows.removeValue(forKey: key); lock.unlock()
             }
         case .udp:
             guard let seg = try? UDPSegment.parse(parsed.payload) else { return }
             let key = "udp:\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
             let flow: UDPFlow
+            lock.lock()
             if let existing = udpFlows[key] {
                 flow = existing
             } else {
@@ -97,6 +104,7 @@ actor PacketProcessor {
                                onBytes: { _, _ in })
                 udpFlows[key] = flow
             }
+            lock.unlock()
             await flow.send(seg)
         default:
             return
@@ -104,14 +112,22 @@ actor PacketProcessor {
     }
 
     private func evictIdle() async {
-        let idle = udpFlows.filter { $0.value.isIdle }
-        for (key, flow) in idle {
+        lock.lock()
+        let candidates = Array(udpFlows)
+        lock.unlock()
+        for (key, flow) in candidates {
+            guard await flow.isIdle else { continue }
             await flow.close()
-            udpFlows.removeValue(forKey: key)
+            lock.lock(); udpFlows.removeValue(forKey: key); lock.unlock()
         }
-        if udpFlows.count > 256 || tcpFlows.count > 512 {
-            for (key, flow) in udpFlows where flow.isIdle {
-                await flow.close(); udpFlows.removeValue(forKey: key)
+        lock.lock()
+        let overLimit = udpFlows.count > 256 || tcpFlows.count > 512
+        let extra = overLimit ? Array(udpFlows) : []
+        lock.unlock()
+        if overLimit {
+            for (key, flow) in extra {
+                await flow.close()
+                lock.lock(); udpFlows.removeValue(forKey: key); lock.unlock()
             }
         }
     }

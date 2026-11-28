@@ -55,6 +55,10 @@ final class VPNManager: ObservableObject {
         proto.providerBundleIdentifier = TikFlowConstants.tunnelBundleID
         proto.serverAddress = config.address
         proto.providerConfiguration = configDictionary(config)
+        if #available(iOS 14.0, *) {
+            proto.includeAllNetworks = true
+            proto.excludeLocalNetworks = true
+        }
         m.protocolConfiguration = proto
         m.localizedDescription = config.name ?? "TikFlow VPN"
         m.isEnabled = true

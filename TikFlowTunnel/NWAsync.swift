@@ -17,7 +17,8 @@ extension NWConnection {
     func establish(timeout: TimeInterval = 8) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             var finished = false
-            let timer = DispatchQueue.global().schedule(after: .now() + timeout) {
+            let deadline = DispatchTime.now() + timeout
+            let timer = DispatchQueue.global().schedule(after: deadline) {
                 guard !finished else { return }
                 finished = true
                 self.cancel()

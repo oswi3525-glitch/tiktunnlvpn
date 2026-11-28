@@ -9,7 +9,7 @@ actor UDPFlow {
     private let version: Int
     private let sendPacket: @Sendable (Data) -> Void
     private let onBytes: @Sendable (Int64, Int64) -> Void
-    private let session = VLESSSession(config: config)
+    private let session: VLESSSession
 
     private var readTask: Task<Void, Never>?
     private var lastActivity = Date()
@@ -26,6 +26,7 @@ actor UDPFlow {
         self.version = parsed.version
         self.sendPacket = sendPacket
         self.onBytes = onBytes
+        self.session = VLESSSession(config: config)
     }
 
     var key: String { "udp:\(IPPacket.ipString(clientIP)):\(clientPort)->\(IPPacket.ipString(targetIP)):\(targetPort)" }
@@ -41,7 +42,7 @@ actor UDPFlow {
                 if targetIP.count == 4 { dest = .ipv4(targetIP, targetPort) }
                 else if targetIP.count == 16 { dest = .ipv6(targetIP, targetPort) }
                 else { await close(); return }
-                try await session.open(command: .udp, destination: dest)
+                try await session.open(command: VLESSCommand.udp, destination: dest)
                 startReadLoop()
             } catch {
                 await close()

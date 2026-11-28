@@ -1,6 +1,6 @@
 import Foundation
 
-final class TunnelMetricsCollector {
+final class TunnelMetricsCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var bytesIn: UInt64 = 0
     private var bytesOut: UInt64 = 0

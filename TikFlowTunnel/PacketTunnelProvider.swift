@@ -75,10 +75,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func makeSettings(for cfg: TunnelConfiguration) -> NEPacketTunnelNetworkSettings {
         let s = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: cfg.address)
         s.mtu = NSNumber(value: cfg.mtu)
-        if #available(iOS 15.0, *) {
-            s.includeAllNetworks = true
-            s.excludeLocalNetworks = true
-        }
         let v4 = NEIPv4Settings(addresses: [IPPacket.tunIPv4], subnetMasks: ["255.255.255.252"])
         v4.includedRoutes = [NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "0.0.0.0")]
         s.ipv4Settings = v4
@@ -97,7 +93,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let monitor = NWPathMonitor()
         pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
-            let key = "\(path.status.rawValue)-\(path.usesInterfaceType(.wifi))-\(path.usesInterfaceType(.cellular))"
+            let statusKey: String
+            switch path.status {
+            case .satisfied: statusKey = "satisfied"
+            case .unsatisfied: statusKey = "unsatisfied"
+            case .requiresConnection: statusKey = "requiresConnection"
+            @unknown default: statusKey = "unknown"
+            }
+            let key = "\(statusKey)-\(path.usesInterfaceType(.wifi))-\(path.usesInterfaceType(.cellular))"
             guard let self else { return }
             if self.lastPath.isEmpty { self.lastPath = key; return }
             guard key != self.lastPath else { return }
