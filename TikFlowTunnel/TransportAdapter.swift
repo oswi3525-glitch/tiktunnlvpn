@@ -49,7 +49,7 @@ final class VLESSSession: @unchecked Sendable {
             if let bytes = sni.cString(using: .utf8) {
                 sec_protocol_options_set_tls_server_name(opts.securityProtocolOptions, bytes)
             }
-            sec_protocol_options_set_min_tls_protocol_version(opts.securityProtocolOptions, tls_protocol_version_t.TLS12)
+            sec_protocol_options_set_min_tls_protocol_version(opts.securityProtocolOptions, tls_protocol_version_t.TLSv12)
             params.defaultProtocolStack.applicationProtocols.insert(opts, at: 0)
         } else {
             params = .tcp

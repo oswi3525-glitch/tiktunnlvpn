@@ -13,31 +13,38 @@ enum NWAsyncError: LocalizedError {
     }
 }
 
+private final class BoolLock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func set(_ v: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let previous = value
+        value = v
+        return previous
+    }
+}
+
 extension NWConnection {
     func establish(timeout: TimeInterval = 8) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var finished = false
+            let finished = BoolLock()
             let deadline = DispatchTime.now() + timeout
-            let timer = DispatchQueue.global().schedule(after: deadline) {
-                guard !finished else { return }
-                finished = true
+            DispatchQueue.global().asyncAfter(deadline: deadline) {
+                if finished.set(true) { return }
                 self.cancel()
                 cont.resume(throwing: NWAsyncError.failed("Không kết nối được server trong \(Int(timeout))s"))
             }
             stateUpdateHandler = { state in
-                guard !finished else { return }
                 switch state {
                 case .ready:
-                    finished = true
-                    timer.cancel()
+                    if finished.set(true) { return }
                     cont.resume()
                 case .failed(let e):
-                    finished = true
-                    timer.cancel()
+                    if finished.set(true) { return }
                     cont.resume(throwing: NWAsyncError.failed(e.localizedDescription))
                 case .cancelled:
-                    finished = true
-                    timer.cancel()
+                    if finished.set(true) { return }
                     cont.resume(throwing: NWAsyncError.cancelled)
                 default:
                     break

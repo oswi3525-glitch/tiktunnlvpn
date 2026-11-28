@@ -1,16 +1,27 @@
 import Foundation
+import Darwin
 import NetworkExtension
+
+private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+
+    func withValue<T>(_ body: (inout Value) -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
+    }
+}
 
 final class PacketProcessor: @unchecked Sendable {
     private let config: TunnelConfiguration
     private let packetFlow: NEPacketTunnelFlow
     private let metrics: TunnelMetricsCollector
-    private let lock = NSLock()
-    private var tcpFlows: [String: TCPFlow] = [:]
-    private var udpFlows: [String: UDPFlow] = [:]
-    private var readTask: Task<Void, Never>?
-    private var publishTask: Task<Void, Never>?
-    private var cleanupTask: Task<Void, Never>?
+    private let tcpBox = LockedBox<[String: TCPFlow]>([:])
+    private let udpBox = LockedBox<[String: UDPFlow]>([:])
+    private let tasksBox = LockedBox<[Task<Void, Never>]>([])
 
     init(config: TunnelConfiguration, packetFlow: NEPacketTunnelFlow, metrics: TunnelMetricsCollector) {
         self.config = config
@@ -19,36 +30,36 @@ final class PacketProcessor: @unchecked Sendable {
     }
 
     func start() {
-        readTask = Task { [weak self] in
+        let read = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 let (packets, _) = await self.readPackets()
                 for packet in packets { await self.handle(packet) }
             }
         }
-        publishTask = Task { [weak self] in
+        let publish = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 self.metrics.publish()
             }
         }
-        cleanupTask = Task { [weak self] in
+        let cleanup = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 await self.evictIdle()
             }
         }
+        tasksBox.withValue { $0.append(contentsOf: [read, publish, cleanup]) }
     }
 
     func stop() {
-        readTask?.cancel(); publishTask?.cancel(); cleanupTask?.cancel()
-        lock.lock()
-        let tcp = Array(tcpFlows.values)
-        let udp = Array(udpFlows.values)
-        tcpFlows.removeAll(); udpFlows.removeAll()
-        lock.unlock()
+        let tasks = tasksBox.withValue { $0 }
+        for t in tasks { t.cancel() }
+        tasksBox.withValue { $0.removeAll() }
+        let tcp = tcpBox.withValue { v -> [TCPFlow] in let f = Array(v.values); v.removeAll(); return f }
+        let udp = udpBox.withValue { v -> [UDPFlow] in let f = Array(v.values); v.removeAll(); return f }
         for f in tcp { Task { await f.close() } }
         for f in udp { Task { await f.close() } }
     }
@@ -76,35 +87,29 @@ final class PacketProcessor: @unchecked Sendable {
         case .tcp:
             guard let seg = try? TCPSegment.parse(parsed.payload) else { return }
             let key = "\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
-            let flow: TCPFlow
-            lock.lock()
-            if let existing = tcpFlows[key] {
-                flow = existing
-            } else {
-                flow = TCPFlow(config: config, parsed: parsed, segment: seg,
-                               sendPacket: { [weak self] p in self?.inject(p) },
-                               onBytes: { _, _ in })
-                tcpFlows[key] = flow
+            let flow = tcpBox.withValue { v -> TCPFlow in
+                if let existing = v[key] { return existing }
+                let fresh = TCPFlow(config: config, parsed: parsed, segment: seg,
+                                    sendPacket: { [weak self] p in self?.inject(p) },
+                                    onBytes: { _, _ in })
+                v[key] = fresh
+                return fresh
             }
-            lock.unlock()
             await flow.handleClient(seg)
             if seg.flags & TCPSegment.fin != 0 || seg.flags & TCPSegment.rst != 0 {
-                lock.lock(); tcpFlows.removeValue(forKey: key); lock.unlock()
+                _ = tcpBox.withValue { $0.removeValue(forKey: key) }
             }
         case .udp:
             guard let seg = try? UDPSegment.parse(parsed.payload) else { return }
             let key = "udp:\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
-            let flow: UDPFlow
-            lock.lock()
-            if let existing = udpFlows[key] {
-                flow = existing
-            } else {
-                flow = UDPFlow(config: config, parsed: parsed, segment: seg,
-                               sendPacket: { [weak self] p in self?.inject(p) },
-                               onBytes: { _, _ in })
-                udpFlows[key] = flow
+            let flow = udpBox.withValue { v -> UDPFlow in
+                if let existing = v[key] { return existing }
+                let fresh = UDPFlow(config: config, parsed: parsed, segment: seg,
+                                    sendPacket: { [weak self] p in self?.inject(p) },
+                                    onBytes: { _, _ in })
+                v[key] = fresh
+                return fresh
             }
-            lock.unlock()
             await flow.send(seg)
         default:
             return
@@ -112,22 +117,18 @@ final class PacketProcessor: @unchecked Sendable {
     }
 
     private func evictIdle() async {
-        lock.lock()
-        let candidates = Array(udpFlows)
-        lock.unlock()
+        let candidates = udpBox.withValue { Array($0) }
         for (key, flow) in candidates {
             guard await flow.isIdle else { continue }
             await flow.close()
-            lock.lock(); udpFlows.removeValue(forKey: key); lock.unlock()
+            _ = udpBox.withValue { $0.removeValue(forKey: key) }
         }
-        lock.lock()
-        let overLimit = udpFlows.count > 256 || tcpFlows.count > 512
-        let extra = overLimit ? Array(udpFlows) : []
-        lock.unlock()
+        let overLimit = udpBox.withValue { $0.count > 256 } || tcpBox.withValue { $0.count > 512 }
         if overLimit {
+            let extra = udpBox.withValue { Array($0) }
             for (key, flow) in extra {
                 await flow.close()
-                lock.lock(); udpFlows.removeValue(forKey: key); lock.unlock()
+                _ = udpBox.withValue { $0.removeValue(forKey: key) }
             }
         }
     }

@@ -139,3 +139,5 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 }
+
+extension PacketTunnelProvider: @unchecked Sendable {}
