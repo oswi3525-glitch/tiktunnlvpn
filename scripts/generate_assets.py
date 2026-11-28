@@ -105,6 +105,10 @@ def build():
         target = os.path.join(inapp, name + ".imageset", name + ".png")
         write_png(target, 256, 256, lambda x, y, w, h: gateway(x, y, w))
 
+    illustration = os.path.join(inapp, "GatewayIllustration.imageset", "GatewayIllustration.png")
+    os.makedirs(os.path.dirname(illustration), exist_ok=True)
+    write_png(illustration, 640, 420, lambda x, y, w, h: banner(x, y, w, h))
+
 
 if __name__ == "__main__":
     build()
