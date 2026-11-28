@@ -2,7 +2,7 @@
 
 Workflow: `.github/workflows/ios-build.yml`. Runs on `macos-15` with Xcode 16.4.
 
-Current state: build run `46100770968` succeeded and published an unsigned IPA to GitHub Release `v16` (`TikFlow-unsigned.ipa`, ~503 KB). Xcode 16.2 was replaced with 16.4 because the runner image no longer ships the iOS 18.2 simulator runtime required by `actool`.
+Current state: build run `46103601613` succeeded, 5/5 unit tests passed, and an unsigned IPA was published to GitHub Release `v25` (`TikFlow-unsigned.ipa`). Documentation-only pushes are ignored via `paths-ignore` so they do not trigger rebuilds. Xcode 16.2 was replaced with 16.4 because the runner image no longer ships the iOS 18.2 simulator runtime required by `actool`.
 Triggered by a push to `main` or manually via `workflow_dispatch`.
 
 The workflow **does not sign anything**. It builds an unsigned archive, packages the

@@ -1,6 +1,6 @@
 # Final Report — Full Bug Fix & Build Recovery
 
-Checkpoint before work: `d045b16` (tag `checkpoint-pre-bugfix`). Final commit: `6f4b398`.
+Checkpoint before work: `d045b16` (tag `checkpoint-pre-bugfix`). Final commit: `86b3593`.
 Working tree clean. No `TikTunnel` directory or VPS service was modified.
 
 ## 1–3. Errors found, fixed, and files changed
@@ -10,6 +10,11 @@ Changed files:
 - `.github/workflows/ios-build.yml`
 - `Tests/TikFlowTests.swift` (new)
 - `TikFlow/Network/APIClient.swift`
+- `TikFlow/Authentication/AuthService.swift`
+- `TikFlow/Monitoring/MetricsStore.swift`
+- `TikFlow/UI/DashboardView.swift`
+- `TikFlowTunnel/TransportAdapter.swift`
+- `TikFlowTunnel/UDPFlow.swift`
 - `TikFlowTunnel/IPPacket.swift`
 - `TikFlowTunnel/PacketProcessor.swift`
 - `TikFlowTunnel/PacketTunnelProvider.swift`
@@ -38,7 +43,9 @@ No SPM/CocoaPods/binary dependencies exist or were added. Only Apple frameworks 
 - Explicit `PRODUCT_BUNDLE_IDENTIFIER` for app, extension and tests.
 - Test target and simulator preparation added to the workflow.
 
-## 8. Target results (run `46102197035`)
+Additional fixes after the first report: login now validates the session with `/api/auth/me` before entering the dashboard; server error codes are mapped to readable Vietnamese messages; `URLSession` no longer stores cookies itself; RTT is re-measured every 10 s; TCP/UDP flow tables are capped (512/256) with idle eviction; TCP pending data, VLESS raw buffer, WebSocket frame buffer and UDP reassembly buffer are all bounded.
+
+## 8. Target results (run `46103601613`)
 | Target/step | Result |
 |---|---|
 | Generate Xcode project | success |
@@ -67,7 +74,7 @@ On-device tests (login, tunnel, Wi-Fi/cellular handover, DNS leak, IPv6 leak, me
 3. Install via Apple Configurator / Xcode Devices / Sideloadly.
 
 ## 12. IPA location
-- Release: `https://github.com/oswi3525-glitch/tiktunnlvpn/releases/tag/v21`
+- Release: `https://github.com/oswi3525-glitch/tiktunnlvpn/releases/tag/v25`
 - Asset: `TikFlow-unsigned.ipa` (~503 KB)
 - Workflow artifact name: `TikFlow-unsigned-IPA`
 - Runner-side path at build time: `$RUNNER_TEMP/TikFlow-unsigned.ipa`
