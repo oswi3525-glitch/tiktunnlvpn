@@ -9,7 +9,7 @@ Phạm vi: TikFlow app + TikFlowTunnel. Không sửa repository tham chiếu, kh
 |---|---|
 | Lỗi/gap phát hiện trong lần 2 | 15 |
 | Đã sửa trong source | 15 |
-| Đã build & unit test qua CI | pending (xem mục 7, cập nhật sau push) |
+| Đã build & unit test qua CI | **PASS** (run `46126250732`, 9/9 test) |
 | Kiểm chứng trên iPhone | chưa — không có thiết bị/signing |
 
 Nguyên tắc áp dụng: không ép UI báo Connected, không tạo entitlement, không dùng dữ liệu giả, không xóa extension hay tính năng cũ.
@@ -98,9 +98,9 @@ Cập nhật sau khi push (xem mục 7 sau khi push).
 
 | # | Kết quả | Trạng thái hiện tại |
 |---|---|---|
-| 1 | App build thành công | Chưa có kết quả lần 2 (CI sẽ chạy sau push) |
-| 2 | Extension build thành công | Chưa có kết quả lần 2 |
-| 3 | IPA ký thành công | **Không** — CI chỉ tạo IPA unsigned; cần profile `packet-tunnel-provider` |
+| 1 | App build thành công | **PASS** (CI run `46126250732`) |
+| 2 | Extension build thành công | **PASS** (archive chứa TikFlowTunnel, embed/codeSign khai báo trong `project.yml`) |
+| 3 | IPA ký thành công | **Không** — release `v32` là IPA unsigned; cần profile `packet-tunnel-provider` |
 | 4 | VPN configuration thêm thành công trên iPhone | **Chưa kiểm chứng** — cần thiết bị, code đã sẵn sàng |
 | 5 | VPN tunnel kết nối thành công | **Chưa kiểm chứng** |
 | 6 | Traffic thật đi qua VPN | **Chưa kiểm chứng**; blocker UUID/DBpublic từ repo tham chiếu vẫn còn |
