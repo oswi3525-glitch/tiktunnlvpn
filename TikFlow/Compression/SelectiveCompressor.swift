@@ -54,10 +54,11 @@ struct SelectiveCompressor {
         guard isWorthCompressing(data) else { return nil }
         let bound = compression_encode_scratch_buffer_size(config.algorithm)
         var output = [UInt8](repeating: 0, count: data.count + bound)
+        let capacity = output.count
         let outCount = data.withUnsafeBytes { src -> Int in
             guard let base = src.baseAddress else { return 0 }
             return output.withUnsafeMutableBytes { dst in
-                compression_encode_buffer(dst.baseAddress!, output.count, base, data.count, nil, config.algorithm)
+                compression_encode_buffer(dst.baseAddress!, capacity, base, data.count, nil, config.algorithm)
             }
         }
         guard outCount > 0, outCount < data.count else { return nil }

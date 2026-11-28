@@ -15,16 +15,20 @@ enum VPNManagerError: LocalizedError {
     }
 }
 
+private final class ObserverBox: @unchecked Sendable {
+    var token: NSObjectProtocol?
+}
+
 @MainActor
 final class VPNManager: ObservableObject {
     @Published private(set) var phase: TunnelPhase = .disconnected
     @Published private(set) var lastError: String?
 
     private var manager: NETunnelProviderManager?
-    private var observer: NSObjectProtocol?
+    private let observerBox = ObserverBox()
 
     init() {
-        observer = NotificationCenter.default.addObserver(
+        observerBox.token = NotificationCenter.default.addObserver(
             forName: .NEVPNStatusDidChange, object: nil, queue: .main
         ) { [weak self] note in
             guard let m = note.object as? NEVPNManager else { return }
@@ -36,7 +40,9 @@ final class VPNManager: ObservableObject {
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let token = observerBox.token {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     func load() async {
