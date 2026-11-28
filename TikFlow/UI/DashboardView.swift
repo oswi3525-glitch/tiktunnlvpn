@@ -160,6 +160,11 @@ struct DashboardView: View {
 
     private var serverSection: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Image("GatewayIllustration")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .cornerRadius(12)
             HStack {
                 Image("ServerNode").resizable().frame(width: 22, height: 22)
                 Text("Thông tin server").font(.headline)

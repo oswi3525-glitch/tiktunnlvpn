@@ -3,6 +3,12 @@ import struct
 import zlib
 
 OUT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TEAL = (95, 195, 199)
+DEEP = (40, 126, 137)
+DARK_TEAL = (23, 98, 111)
+NIGHT = (7, 22, 28)
+MIST = (233, 252, 255)
+GLOW = (184, 255, 240)
 
 
 def write_png(path, width, height, shade):
@@ -25,49 +31,60 @@ def write_png(path, width, height, shade):
         handle.write(blob)
 
 
-def blend(dst, src, alpha):
-    return tuple(int(dst[i] * (1 - alpha) + src[i] * alpha) for i in range(3))
+def mix(a, b, t):
+    return tuple(int(a[i] * (1 - t) + b[i] * t) for i in range(3))
 
 
-def mark(x, y, size):
-    bg = (10, 14, 20)
+def arch(nx, ny, radius, bottom):
+    dx = nx
+    dy = ny + 0.06
+    if dy <= 0:
+        return dx * dx + dy * dy < radius * radius
+    return abs(dx) < radius and dy < bottom
+
+
+def gateway(x, y, size):
     nx = (x + 0.5) / size - 0.5
     ny = (y + 0.5) / size - 0.5
-    radius = (nx * nx + ny * ny) ** 0.5
-    if radius < 0.34:
-        bg = blend(bg, (18, 27, 38), 1.0)
-    if 0.28 < radius < 0.33:
-        bg = blend(bg, (47, 129, 247), 0.95)
-    bar = (47, 129, 247)
-    if -0.09 < ny < 0.20 and -0.21 < nx < 0.21 and (nx < -0.16 or nx > 0.16 or -0.16 < nx < 0.16 and -0.09 < ny < -0.04):
-        bg = blend(bg, bar, 1.0)
-    if -0.22 < nx < -0.17 and 0.02 < ny < 0.20:
-        bg = blend(bg, bar, 1.0)
-    if 0.17 < nx < 0.22 and 0.02 < ny < 0.20:
-        bg = blend(bg, bar, 1.0)
-    if -0.16 < nx < 0.16 and -0.09 < ny < -0.04:
-        bg = blend(bg, bar, 1.0)
-    return bg + (255,)
+    t = min(1.0, max(0.0, ny + 0.5))
+    color = mix(NIGHT, mix(NIGHT, DEEP, 0.35), t)
+    if arch(nx, ny, 0.31, 0.27):
+        wall = mix(TEAL, DEEP, min(1.0, max(0.0, (ny + 0.42) / 0.7)))
+        color = wall
+    if arch(nx, ny, 0.245, 0.235):
+        tunnel = mix((22, 63, 82), (8, 43, 59), min(1.0, max(0.0, (ny + 0.4) / 0.65)))
+        color = tunnel
+    glow = max(0.0, 1.0 - ((nx / 0.19) ** 2 + ((ny + 0.045) / 0.16) ** 2) ** 0.5)
+    if glow > 0:
+        color = mix(color, GLOW, glow * glow * 0.85)
+    if 0.20 < ny < 0.49 and abs(nx) < (ny - 0.20) * 0.85:
+        color = mix(color, MIST, 0.72)
+    if abs(nx) < 0.012 and 0.21 < ny < 0.47:
+        color = mix(color, MIST, 0.9)
+    if arch(nx, ny, 0.31, 0.27) and not arch(nx, ny, 0.285, 0.26):
+        color = mix(color, MIST, 0.55)
+    return color + (255,)
 
 
-def wide_banner(x, y, w, h):
+def banner(x, y, w, h):
     nx = x / w
     ny = y / h
-    color = (10, 14, 20)
-    glow = max(0.0, 1.0 - ((nx - 0.18) ** 2 + (ny - 0.5) ** 2) ** 0.5 * 2.6)
-    color = blend(color, (18, 38, 66), glow * 0.8)
-    minor = 0.18 + 0.06 * (nx - 0.5) ** 2
-    cx = 0.18
-    cy = 0.5
-    dx = (nx - cx) / minor
-    dy = (ny - cy) / 0.36
+    color = mix(MIST, (185, 239, 241), ny)
+    haze = max(0.0, 1.0 - ((nx - 0.22) ** 2 + (ny - 0.5) ** 2) ** 0.5 * 2.2)
+    color = mix(color, TEAL, haze * 0.35)
+    dx = (nx - 0.22) / 0.16
+    dy = (ny - 0.5) / 0.42
     r = (dx * dx + dy * dy) ** 0.5
-    if 0.78 < r < 0.88:
-        color = blend(color, (47, 129, 247), 0.95)
-    if 0.10 < ny < 0.16 and 0.29 < nx < 0.47:
-        color = blend(color, (232, 238, 245), 0.9)
-    if 0.24 < ny < 0.30 and 0.29 < nx < 0.61:
-        color = blend(color, (63, 185, 80), 0.85)
+    if 0.72 < r < 0.84:
+        color = mix(color, DARK_TEAL, 0.9)
+    if r < 0.66:
+        color = mix(color, (8, 43, 59), 0.85)
+    if 0.18 < ny < 0.24 and 0.40 < nx < 0.62:
+        color = mix(color, DARK_TEAL, 0.85)
+    if 0.30 < ny < 0.35 and 0.40 < nx < 0.80:
+        color = mix(color, TEAL, 0.85)
+    if 0.42 < ny < 0.47 and 0.40 < nx < 0.70:
+        color = mix(color, DEEP, 0.85)
     return color + (255,)
 
 
@@ -75,20 +92,18 @@ def build():
     icon_dir = os.path.join(OUT, "TikFlow", "Assets.xcassets", "AppIcon.appiconset")
     os.makedirs(icon_dir, exist_ok=True)
     write_png(os.path.join(icon_dir, "icon_1024.png"), 1024, 1024,
-              lambda x, y, w, h: mark(x, y, w))
+              lambda x, y, w, h: gateway(x, y, w))
 
     external = os.path.join(OUT, "assets", "external")
     os.makedirs(external, exist_ok=True)
     write_png(os.path.join(external, "icon-512.png"), 512, 512,
-              lambda x, y, w, h: mark(x, y, w))
-    write_png(os.path.join(external, "banner-1200x630.png"), 1200, 630, wide_banner)
+              lambda x, y, w, h: gateway(x, y, w))
+    write_png(os.path.join(external, "banner-1200x630.png"), 1200, 630, banner)
 
     inapp = os.path.join(OUT, "TikFlow", "Assets.xcassets")
     for name in ["LogoMark", "ShieldSecure", "ServerNode", "SpeedGauge", "DataChart"]:
-        d = os.path.join(inapp, name + ".imageset")
-        os.makedirs(d, exist_ok=True)
-        write_png(os.path.join(d, name + ".png"), 256, 256,
-                  lambda x, y, w, h: mark(x, y, w))
+        target = os.path.join(inapp, name + ".imageset", name + ".png")
+        write_png(target, 256, 256, lambda x, y, w, h: gateway(x, y, w))
 
 
 if __name__ == "__main__":

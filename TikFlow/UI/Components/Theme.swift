@@ -1,10 +1,10 @@
 import SwiftUI
 
 extension Color {
-    static let tfBackground = Color(hex: 0x0A0E14)
-    static let tfPanel = Color(hex: 0x121B26)
-    static let tfPanelLight = Color(hex: 0x182431)
-    static let tfAccent = Color(hex: 0x2F81F7)
+    static let tfBackground = Color(hex: 0x07161C)
+    static let tfPanel = Color(hex: 0x0D242C)
+    static let tfPanelLight = Color(hex: 0x12313B)
+    static let tfAccent = Color(hex: 0x2FC3C7)
     static let tfSuccess = Color(hex: 0x3FB950)
     static let tfWarning = Color(hex: 0xD29922)
     static let tfDanger = Color(hex: 0xF85149)

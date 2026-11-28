@@ -52,7 +52,7 @@ final class VLESSSession: @unchecked Sendable {
             sec_protocol_options_set_min_tls_protocol_version(opts.securityProtocolOptions, tls_protocol_version_t.TLSv12)
             let verifyQueue = DispatchQueue(label: "com.tikflow.tls.verify", qos: .userInitiated)
             sec_protocol_options_set_verify_block(opts.securityProtocolOptions, { _, trustRef, complete in
-                guard let trust = sec_trust_copy_ref(trustRef) else {
+                guard let trust = sec_trust_copy_ref(trustRef)?.takeRetainedValue() else {
                     complete(false)
                     return
                 }
