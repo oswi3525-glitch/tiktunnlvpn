@@ -11,6 +11,8 @@ settings:
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
     ENABLE_BITCODE: NO
 
 targets:
@@ -32,6 +34,8 @@ targets:
       properties:
         CFBundleDisplayName: TikFlow VPN
         CFBundleName: TikFlow
+        CFBundleShortVersionString: 0.1.0
+        CFBundleVersion: "1"
         UILaunchScreen:
           UIImageName: LogoMark
           UIColorName: tfBackground

@@ -110,6 +110,7 @@ actor APIClient {
                                             requiresAuth: requiresAuth, retryOn401: false)
             }
             StoredSession.clear()
+            NotificationCenter.default.post(name: TikFlowConstants.sessionDidExpire, object: nil)
             throw APIError.unauthorized
         }
         if status == 429 { throw APIError.rateLimited }

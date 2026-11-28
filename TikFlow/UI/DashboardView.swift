@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct DashboardView: View {
     @EnvironmentObject private var state: AppState
@@ -177,6 +178,19 @@ struct DashboardView: View {
                 Text("Thông tin server").font(.headline)
             }
             statRow("Endpoint", state.config?.address ?? "vn-hn.cldcode.host:23952")
+            HStack {
+                Text("UUID của bạn").foregroundStyle(.secondary)
+                Spacer()
+                Text(shortUUID).lineLimit(1).minimumScaleFactor(0.7)
+                Button {
+                    if let uuid = state.uuid { UIPasteboard.general.string = uuid }
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .disabled(state.uuid == nil)
+            }
+            .font(.footnote)
             statRow("Giao thức", "VLESS / \(state.config?.network.rawValue ?? "tcp")")
             statRow("Bảo mật", state.config?.security.rawValue ?? "tls")
             statRow("Trạng thái VPS", state.metrics.serverLive?.active == true ? "Đang kết nối" : "Không có session")
@@ -243,6 +257,11 @@ struct DashboardView: View {
         case .error: return .tfDanger
         default: return .tfMuted
         }
+    }
+
+    private var shortUUID: String {
+        guard let uuid = state.uuid, uuid.count > 12 else { return "—" }
+        return String(uuid.prefix(8)) + "…" + String(uuid.suffix(4))
     }
 
     private var durationText: String {

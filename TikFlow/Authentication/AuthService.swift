@@ -6,16 +6,32 @@ enum AuthState: Sendable, Equatable {
     case signedIn(role: String, username: String)
 }
 
+private final class AuthObserverBox: @unchecked Sendable {
+    var token: NSObjectProtocol?
+}
+
 @MainActor
 final class AuthService: ObservableObject {
     @Published private(set) var state: AuthState = .signedOut
     @Published private(set) var lastError: String?
 
     private let api = APIClient.shared
+    private let observerBox = AuthObserverBox()
 
     init() {
-        if StoredSession.load() != nil {
-            state = .signedOut
+        observerBox.token = NotificationCenter.default.addObserver(
+            forName: TikFlowConstants.sessionDidExpire, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.state = .signedOut
+                self?.lastError = "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
+            }
+        }
+    }
+
+    deinit {
+        if let token = observerBox.token {
+            NotificationCenter.default.removeObserver(token)
         }
     }
 
@@ -47,7 +63,9 @@ final class AuthService: ObservableObject {
                 role = me.role ?? me.user?.role ?? role
                 if let t = me.token, !t.isEmpty { token = t }
                 if let e = me.expiresIn { expiry = Date().timeIntervalSince1970 + e }
-            } catch APIError.missingEndpoint {
+            } catch {
+                // /api/auth/me is optional enrichment. A successful login response
+                // is sufficient to enter the dashboard.
                 csrf = StoredSession.load()?.csrf ?? ""
             }
             var stored = StoredSession.load()
@@ -90,8 +108,20 @@ final class AuthService: ObservableObject {
                 updated.role = me.role ?? me.user?.role ?? current.role
                 if let token = me.token, !token.isEmpty { updated.bearerToken = token }
                 if let e = me.expiresIn { updated.expiresAt = Date().timeIntervalSince1970 + e }
-            } catch APIError.missingEndpoint {
-                // Server does not expose /me; the stored session was validated at login.
+            } catch APIError.unauthorized {
+                guard current.bearerToken == nil else {
+                    // /me may not accept bearer tokens; the token itself is still valid.
+                    try? updated.save()
+                    state = .signedIn(role: updated.role, username: updated.username)
+                    return
+                }
+                StoredSession.clear()
+                state = .signedOut
+                lastError = "Phiên đăng nhập hết hạn"
+                return
+            } catch {
+                // Offline or endpoint missing: keep the stored session and let
+                // individual API calls report their own errors.
             }
             try? updated.save()
             state = .signedIn(role: updated.role, username: updated.username)

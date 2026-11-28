@@ -9,6 +9,7 @@ enum TikFlowConstants {
     static let legacyLoginPath = "/api/auth/login"
     static let refreshPath = "/api/auth/refresh"
     static let mePath = "/api/auth/me"
+    static let sessionDidExpire = Notification.Name("tikflow.session.didExpire")
     static let sessionCookieName = "tiktunnel_session"
     static let csrfCookieName = "tiktunnel_csrf"
 

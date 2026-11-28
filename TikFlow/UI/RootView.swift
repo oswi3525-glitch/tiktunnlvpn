@@ -32,6 +32,11 @@ struct RootView: View {
                 unlocked = false
                 return
             }
+            state.metrics.start()
+            Task {
+                await state.metrics.measureRTT()
+                await state.loadUUID()
+            }
             guard AppLock.isEnabled else {
                 unlocked = true
                 return

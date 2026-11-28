@@ -15,6 +15,7 @@ struct SettingsView: View {
                 Section(header: Text("Tài khoản")) {
                     HStack { Text("Username"); Spacer(); Text(username).foregroundStyle(.secondary) }
                     HStack { Text("Vai trò"); Spacer(); Text(role).foregroundStyle(.secondary) }
+                    HStack { Text("Phiên bản"); Spacer(); Text(appVersion).foregroundStyle(.secondary) }
                     Button("Đăng xuất") {
                         Task {
                             await state.logout()
@@ -94,6 +95,10 @@ struct SettingsView: View {
                 Text("Dán hash SPKI SHA-256 của certificate server.")
             }
         }
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     }
 
     private var username: String {

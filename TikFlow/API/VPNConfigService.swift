@@ -29,6 +29,14 @@ struct VPNConfigService {
         try? await api.rawRequest("/api/friend/devices/register", method: "POST", body: body)
     }
 
+    func currentUUID() async -> String? {
+        await registerDevice()
+        let id = SharedStore.deviceID()
+        guard let res: ImportResponse = try? await api.request("/api/friend/import?device=\(id)") else { return nil }
+        guard let uri = res.uri else { return nil }
+        return try? VLESSURI.parse(uri).uuid
+    }
+
     func loadConfiguration() async throws -> TunnelConfiguration {
         await registerDevice()
         let id = SharedStore.deviceID()
