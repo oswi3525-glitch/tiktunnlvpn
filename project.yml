@@ -99,6 +99,7 @@ targets:
       - path: Shared/VLESSURI.swift
       - path: Shared/TunnelModels.swift
       - path: Shared/VPNDiagnostics.swift
+      - path: Shared/SharedStore.swift
       - path: TikFlow/API/Models.swift
       - path: TikFlow/VPN/TunnelPhase.swift
       - path: TikFlow/VPN/VPNSetupState.swift
