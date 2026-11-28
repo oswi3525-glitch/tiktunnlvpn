@@ -8,23 +8,35 @@ enum VPNManagerError: LocalizedError {
     case verificationFailed(String)
     case startFailed(String)
     case messageFailed(String)
-    case extensionMissing
+    case extensionMissing(String)
+    case principalClassInvalid(String)
+    case signingInvalid(String)
+    case entitlementMissing(String)
+    case permissionDenied(String)
+    case configurationFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .noConfiguration: return "Chưa có cấu hình VPN. Vui lòng tải lại cấu hình từ máy chủ."
-        case .saveFailed(let m): return "Không lưu được cấu hình VPN: \(m)"
-        case .authorizationRequired(let m): return "iOS chưa cấp quyền thêm cấu hình VPN (\(m)). Hãy mở Settings và cho phép TikFlow thêm VPN."
-        case .verificationFailed(let m): return "Không xác minh được cấu hình VPN sau khi lưu: \(m)"
+        case .noConfiguration: return "Chưa có cấu hình VPN. Vui lòng kiểm tra lại thiết lập."
+        case .saveFailed(let m): return "VPN configuration save failed: \(m)"
+        case .authorizationRequired(let m): return "iOS cần xác nhận thêm cấu hình VPN: \(m)"
+        case .verificationFailed(let m): return "Không xác minh được cấu hình VPN: \(m)"
         case .startFailed(let m): return "Không khởi động được tunnel: \(m)"
         case .messageFailed(let m): return "Không đọc được trạng thái tunnel: \(m)"
-        case .extensionMissing: return "Packet Tunnel Extension không được nhúng đúng trong ứng dụng."
+        case .extensionMissing(let m): return "Packet Tunnel Extension is missing: \(m)"
+        case .principalClassInvalid(let m): return "Principal class của extension sai: \(m)"
+        case .signingInvalid(let m): return "Signing của app hoặc extension không hợp lệ: \(m)"
+        case .entitlementMissing(let m): return "Network Extension entitlement is missing: \(m)"
+        case .permissionDenied(let m): return "VPN authorization was denied or iOS refused to save the configuration: \(m)"
+        case .configurationFailed(let m): return "VPN configuration is invalid: \(m)"
         }
     }
 
     var suggestsOpeningSettings: Bool {
-        if case .authorizationRequired = self { return true }
-        return false
+        switch self {
+        case .authorizationRequired, .permissionDenied: return true
+        default: return false
+        }
     }
 }
 
@@ -42,30 +54,49 @@ final class VPNManager: ObservableObject {
     @Published private(set) var isConfigurationInstalled = false
     @Published private(set) var extensionEmbedded = false
     @Published private(set) var extensionBundleID: String?
+    @Published private(set) var principalClassValid = false
+    @Published private(set) var entitlementValid = false
+    @Published private(set) var signingValid = false
     @Published private(set) var providerAlive: Bool?
+    @Published private(set) var diagnostics: [VPNDiagnosticRecord] = []
 
     private var manager: NETunnelProviderManager?
     private var isInstalling = false
     private let observerBox = ObserverBox()
 
+    var unifiedState: VPNUnifiedState {
+        VPNUnifiedState(setup: setupState, phase: phase)
+    }
+
     var permissionText: String {
         switch setupState {
         case .notConfigured: return "Chưa yêu cầu"
+        case .checkingExtension, .checkingEntitlements: return "Đang kiểm tra"
         case .requestingPermission: return "Đang chờ iOS xác nhận"
         case .authorizationRequired: return "Cần người dùng xác nhận"
-        case .savingConfiguration: return "Đã được cấp, đang lưu"
-        case .configurationFailed: return "Không được cấp hoặc lưu thất bại"
+        case .savingConfiguration, .verifyingConfiguration: return "Đã được cấp, đang lưu"
         case .vpnReady: return "Đã được cấp"
+        case .configurationFailed, .permissionDenied: return "iOS từ chối hoặc lưu thất bại"
+        case .extensionMissing, .signingInvalid, .entitlementMissing: return "Không đủ điều kiện hệ thống"
         }
     }
 
     var extensionStatusText: String {
-        guard extensionEmbedded else { return "Chưa được nhúng hoặc sai Bundle ID" }
+        guard extensionEmbedded else { return "Missing — không tìm thấy appex hoặc sai Bundle ID" }
+        guard principalClassValid else { return "Bundle ID đúng nhưng Principal Class sai" }
         return extensionBundleID ?? "Đã nhúng"
     }
 
+    var entitlementStatusText: String {
+        entitlementValid ? "Hợp lệ" : "Thiếu packet-tunnel-provider hoặc App Group"
+    }
+
+    var signingStatusText: String {
+        signingValid ? "Có embedded provisioning profile" : "Không có embedded provisioning profile (unsigned)"
+    }
+
     init() {
-        inspectEmbeddedExtension()
+        refreshDiagnostics()
         observerBox.statusToken = NotificationCenter.default.addObserver(
             forName: .NEVPNStatusDidChange, object: nil, queue: .main
         ) { [weak self] note in
@@ -85,45 +116,87 @@ final class VPNManager: ObservableObject {
     }
 
     deinit {
-        if let token = observerBox.statusToken {
-            NotificationCenter.default.removeObserver(token)
-        }
-        if let token = observerBox.configToken {
-            NotificationCenter.default.removeObserver(token)
-        }
+        if let token = observerBox.statusToken { NotificationCenter.default.removeObserver(token) }
+        if let token = observerBox.configToken { NotificationCenter.default.removeObserver(token) }
     }
 
     @discardableResult
     func checkConfiguration() async -> Bool {
+        guard !isInstalling else { return setupState.isReady }
+        guard await checkEnvironment() else { return false }
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            guard !isInstalling else { return setupState.isReady }
-            let found = Self.tikFlowManager(in: managers)
+            let matches = managers.filter(Self.isTikFlowManager)
+            if matches.count > 1 {
+                for extra in matches.dropFirst() {
+                    try? await extra.removeFromPreferences()
+                }
+                record(step: "removed_duplicate_configurations", detail: "found=\(matches.count) removed=\(matches.count - 1)")
+            }
+            let found = matches.first
             manager = found
             isConfigurationInstalled = found != nil
             setupState = found != nil ? .vpnReady : .notConfigured
             if found != nil { setupError = nil }
             if let m = found { handle(status: m.connection.status) }
+            record(step: "load_all_from_preferences", detail: "found=\(matches.count)")
             return found != nil
         } catch {
-            setupError = error.localizedDescription
-            if !isInstalling { setupState = .configurationFailed }
+            _ = fail(error, step: "load_all_from_preferences")
             return false
         }
     }
 
-    func installConfiguration(config: TunnelConfiguration) async throws {
+    @discardableResult
+    func checkEnvironment() async -> Bool {
+        setupState = .checkingExtension
+        inspectEmbeddedExtension()
+        record(step: "check_extension")
         guard extensionEmbedded else {
-            setupState = .configurationFailed
-            setupError = VPNManagerError.extensionMissing.localizedDescription
-            throw VPNManagerError.extensionMissing
+            setupState = .extensionMissing
+            setupError = VPNManagerError.extensionMissing(extensionBundleID ?? "unknown").localizedDescription
+            return false
+        }
+        guard principalClassValid else {
+            setupState = .extensionMissing
+            setupError = VPNManagerError.principalClassInvalid(extensionStatusText).localizedDescription
+            return false
+        }
+
+        setupState = .checkingEntitlements
+        let profile = Self.embeddedProvisioningData()
+        signingValid = profile != nil
+        entitlementValid = Self.hasRequiredEntitlements(in: profile) && Self.appGroupIsWritable()
+        record(step: "check_entitlements_and_signing")
+        guard signingValid else {
+            setupState = .signingInvalid
+            setupError = VPNManagerError.signingInvalid(signingStatusText).localizedDescription
+            return false
+        }
+        guard entitlementValid else {
+            setupState = .entitlementMissing
+            setupError = VPNManagerError.entitlementMissing(entitlementStatusText).localizedDescription
+            return false
+        }
+        return true
+    }
+
+    func installConfiguration(config: TunnelConfiguration) async throws {
+        guard await checkEnvironment() else {
+            throw currentEnvironmentError()
         }
         isInstalling = true
         defer { isInstalling = false }
         setupError = nil
         setupState = .requestingPermission
+        record(step: "before_save_to_preferences")
 
-        let target = manager ?? NETunnelProviderManager()
+        let managers = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
+        let matches = managers.filter(Self.isTikFlowManager)
+        for extra in matches.dropFirst() {
+            try? await extra.removeFromPreferences()
+        }
+        let target = matches.first ?? NETunnelProviderManager()
         target.protocolConfiguration = Self.makeProtocol(config)
         target.localizedDescription = config.name ?? "TikFlow VPN"
         target.isEnabled = true
@@ -131,19 +204,29 @@ final class VPNManager: ObservableObject {
         setupState = .savingConfiguration
         do {
             try await target.saveToPreferences()
+        } catch {
+            throw fail(error, step: "save_to_preferences")
+        }
+        record(step: "save_to_preferences_success")
+        do {
             try await target.loadFromPreferences()
         } catch {
-            setupState = Self.permissionError(from: error) == nil ? .configurationFailed : .authorizationRequired
-            setupError = error.localizedDescription
-            throw Self.permissionError(from: error) ?? .saveFailed(error.localizedDescription)
+            throw fail(error, step: "load_from_preferences")
         }
+        record(step: "load_from_preferences_success")
 
-        let verified = try await verifyInstallation(expected: config)
-        manager = verified
-        isConfigurationInstalled = true
-        setupError = nil
-        setupState = .vpnReady
-        handle(status: verified.connection.status)
+        setupState = .verifyingConfiguration
+        do {
+            let verified = try await verifyInstallation(expected: config)
+            manager = verified
+            isConfigurationInstalled = true
+            setupState = .vpnReady
+            setupError = nil
+            handle(status: verified.connection.status)
+            record(step: "verify_installation_success")
+        } catch {
+            throw fail(error, step: "verify_installation")
+        }
     }
 
     func connect(config: TunnelConfiguration) async throws {
@@ -154,16 +237,17 @@ final class VPNManager: ObservableObject {
             throw VPNManagerError.noConfiguration
         }
         lastError = nil
-        phase = .preparing
+        phase = .connecting
 
         do {
             try m.connection.startVPNTunnel()
         } catch {
             phase = .failed
             lastError = error.localizedDescription
-            throw Self.permissionError(from: error) ?? .startFailed(error.localizedDescription)
+            throw fail(error, step: "start_vpn_tunnel")
         }
         phase = Self.phase(for: m.connection.status, fallback: .connecting)
+        record(step: "start_vpn_tunnel_success")
     }
 
     func disconnect() {
@@ -176,6 +260,7 @@ final class VPNManager: ObservableObject {
         manager.connection.stopVPNTunnel()
         phase = .disconnecting
         providerAlive = nil
+        record(step: "stop_vpn_tunnel")
     }
 
     func probeProvider() async {
@@ -204,16 +289,25 @@ final class VPNManager: ObservableObject {
         }
     }
 
+    func refreshDiagnostics() {
+        diagnostics = VPNDiagnostics.all()
+    }
+
+    func clearDiagnostics() {
+        VPNDiagnostics.clear()
+        refreshDiagnostics()
+    }
+
     private func verifyInstallation(expected: TunnelConfiguration) async throws -> NETunnelProviderManager {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-        guard let found = Self.tikFlowManager(in: managers) else {
+        guard let found = managers.first(where: Self.isTikFlowManager) else {
             throw VPNManagerError.verificationFailed("không tìm thấy cấu hình sau khi lưu")
         }
         guard let proto = found.protocolConfiguration as? NETunnelProviderProtocol else {
             throw VPNManagerError.verificationFailed("protocolConfiguration sai")
         }
         guard proto.providerBundleIdentifier == TikFlowConstants.tunnelBundleID else {
-            throw VPNManagerError.verificationFailed("providerBundleIdentifier sai")
+            throw VPNManagerError.verificationFailed("providerBundleIdentifier mismatch")
         }
         guard proto.serverAddress == "\(expected.address):\(expected.port)" else {
             throw VPNManagerError.verificationFailed("serverAddress không khớp")
@@ -232,15 +326,52 @@ final class VPNManager: ObservableObject {
     private func inspectEmbeddedExtension() {
         guard let plugins = Bundle.main.builtInPlugInsURL else {
             extensionEmbedded = false
+            extensionBundleID = nil
+            principalClassValid = false
             return
         }
         let url = plugins.appendingPathComponent("TikFlowTunnel.appex")
         guard FileManager.default.fileExists(atPath: url.path), let bundle = Bundle(url: url) else {
             extensionEmbedded = false
+            extensionBundleID = nil
+            principalClassValid = false
             return
         }
         extensionBundleID = bundle.bundleIdentifier
-        extensionEmbedded = bundle.bundleIdentifier == TikFlowConstants.tunnelBundleID
+        extensionEmbedded = extensionBundleID == TikFlowConstants.tunnelBundleID
+        let ext = bundle.object(forInfoDictionaryKey: "NSExtension") as? [String: Any]
+        let principal = ext?["NSExtensionPrincipalClass"] as? String ?? ""
+        principalClassValid = principal.hasSuffix("PacketTunnelProvider") && principal.contains("TikFlowTunnel")
+    }
+
+    private static func embeddedProvisioningData() -> Data? {
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: url) { return data }
+        return nil
+    }
+
+    private static func hasRequiredEntitlements(in profile: Data?) -> Bool {
+        guard let profile, let text = String(data: profile, encoding: .isoLatin1) else { return false }
+        return text.contains("com.apple.developer.networking.networkextension")
+            && text.contains("packet-tunnel-provider")
+            && text.contains("com.apple.security.application-groups")
+            && text.contains(TikFlowConstants.appGroup)
+    }
+
+    private static func appGroupIsWritable() -> Bool {
+        let key = "tikflow.diag.group.write"
+        SharedStore.defaults.set(true, forKey: key)
+        defer { SharedStore.defaults.removeObject(forKey: key) }
+        return SharedStore.defaults.bool(forKey: key)
+    }
+
+    private static func isTikFlowManager(_ m: NETunnelProviderManager) -> Bool {
+        guard let proto = m.protocolConfiguration as? NETunnelProviderProtocol,
+              proto.providerBundleIdentifier == TikFlowConstants.tunnelBundleID else { return false }
+        if let marker = proto.providerConfiguration?[TikFlowConstants.configMarkerKey] as? Bool {
+            return marker
+        }
+        return true
     }
 
     private static func makeProtocol(_ c: TunnelConfiguration) -> NETunnelProviderProtocol {
@@ -258,27 +389,6 @@ final class VPNManager: ObservableObject {
         return proto
     }
 
-    private static func tikFlowManager(in managers: [NETunnelProviderManager]) -> NETunnelProviderManager? {
-        managers.first { m in
-            guard let proto = m.protocolConfiguration as? NETunnelProviderProtocol,
-                  proto.providerBundleIdentifier == TikFlowConstants.tunnelBundleID else { return false }
-            if let marker = proto.providerConfiguration?[TikFlowConstants.configMarkerKey] as? Bool {
-                return marker
-            }
-            return true
-        }
-    }
-
-    private static func permissionError(from error: Error) -> VPNManagerError? {
-        let ns = error as NSError
-        guard ns.domain == NEVPNErrorDomain,
-              let code = NEVPNError.Code(rawValue: ns.code),
-              code == .configurationReadWriteFailed || code == .configurationInvalid || code == .configurationStale else {
-            return nil
-        }
-        return .authorizationRequired(error.localizedDescription)
-    }
-
     private static func configDictionary(_ c: TunnelConfiguration) -> [String: Any] {
         var d: [String: Any] = [
             "uuid": c.uuid,
@@ -293,6 +403,70 @@ final class VPNManager: ObservableObject {
         d["path"] = c.path
         d["flow"] = c.flow
         return d
+    }
+
+    private func currentEnvironmentError() -> VPNManagerError {
+        switch setupState {
+        case .extensionMissing:
+            if principalClassValid {
+                return .extensionMissing(extensionBundleID ?? "unknown")
+            }
+            return .principalClassInvalid(extensionStatusText)
+        case .signingInvalid: return .signingInvalid(signingStatusText)
+        case .entitlementMissing: return .entitlementMissing(entitlementStatusText)
+        default: return .configurationFailed(setupError ?? "unknown")
+        }
+    }
+
+    private func fail(_ error: Error, step: String) -> VPNManagerError {
+        let mapped: VPNManagerError
+        if !extensionEmbedded {
+            setupState = .extensionMissing
+            mapped = .extensionMissing(extensionBundleID ?? "unknown")
+        } else if !principalClassValid {
+            setupState = .extensionMissing
+            mapped = .principalClassInvalid(extensionStatusText)
+        } else if !signingValid {
+            setupState = .signingInvalid
+            mapped = .signingInvalid(signingStatusText)
+        } else if !entitlementValid {
+            setupState = .entitlementMissing
+            mapped = .entitlementMissing(entitlementStatusText)
+        } else {
+            let ns = error as NSError
+            if ns.domain == NEVPNErrorDomain, ns.code == 5 || ns.code == 1 {
+                setupState = .permissionDenied
+                mapped = .permissionDenied("domain=\(ns.domain) code=\(ns.code) \(error.localizedDescription)")
+            } else {
+                setupState = .configurationFailed
+                mapped = ns.domain == NEVPNErrorDomain
+                    ? .configurationFailed("domain=\(ns.domain) code=\(ns.code) \(error.localizedDescription)")
+                    : .saveFailed(error.localizedDescription)
+            }
+        }
+        setupError = mapped.localizedDescription
+        lastError = setupError
+        record(step: step, error: error, detail: "state=\(setupState.rawValue)")
+        refreshDiagnostics()
+        return mapped
+    }
+
+    private func record(step: String, error: Error? = nil, detail: String? = nil) {
+        let entry = VPNDiagnosticRecord(
+            step: step,
+            appBundleID: Bundle.main.bundleIdentifier ?? "unknown",
+            extensionBundleID: extensionBundleID,
+            extensionEmbedded: extensionEmbedded,
+            principalClassValid: principalClassValid,
+            entitlementValid: entitlementValid,
+            signingValid: signingValid,
+            setupState: setupState.rawValue,
+            connectionState: phase.rawValue,
+            error: error,
+            detail: detail
+        )
+        VPNDiagnostics.append(entry)
+        refreshDiagnostics()
     }
 
     private func handle(status: NEVPNStatus) {

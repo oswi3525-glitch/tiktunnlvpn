@@ -85,6 +85,13 @@ final class TikFlowTests: XCTestCase {
         XCTAssertEqual(TikFlowConstants.configMarkerKey, "tikflow.installed")
     }
 
+    func testUnifiedStateSeparatesSetupFailureFromConnectedPhase() {
+        XCTAssertEqual(VPNUnifiedState(setup: .entitlementMissing, phase: .connected), .entitlementMissing)
+        XCTAssertEqual(VPNUnifiedState(setup: .extensionMissing, phase: .connected), .extensionMissing)
+        XCTAssertEqual(VPNUnifiedState(setup: .vpnReady, phase: .connected), .connected)
+        XCTAssertEqual(VPNUnifiedState(setup: .notConfigured, phase: .connected), .notConfigured)
+    }
+
     func testCompressionRoundTripAndVersionGuard() throws {
         let compressor = SelectiveCompressor()
         let data = Data(repeating: 0x41, count: 2048)
