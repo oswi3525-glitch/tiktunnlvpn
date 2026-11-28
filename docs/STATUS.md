@@ -1,6 +1,11 @@
 # Status — Completed vs Missing
 
-## Completed (source written; not compiled or device-verified)
+## Build status
+- GitHub Actions run `46100770968` passed with Xcode 16.4 on `macos-15`.
+- Unsigned IPA published to GitHub Release `v16` as `TikFlow-unsigned.ipa`.
+- Still not installed or run on an iPhone 11; signing and device tests remain with the user.
+
+## Completed (compiled; not device-verified)
 - Repository audit and live VPS protocol identification (VLESS/sing-box, not WireGuard).
 - iOS client structure per requested layout (`TikFlow/`, `TikFlowTunnel/`, `Shared/`, `Backend/`, `docs/`).
 - Auth against the real `/api/auth/login`, `/api/auth/me`, `/api/auth/logout` flow with cookie + CSRF handling and 401 refresh.
@@ -11,11 +16,14 @@
 - Packet path: IPv4/IPv6 parse + checksums, per-flow TCP termination, UDP framing, idle eviction, batching via `readPackets`, async processing.
 - Metrics counters (bytes, packets, speeds, duration, reconnects) published to the app through the App Group once per second.
 - SwiftUI login + dark dashboard with real values: status, RTT, down/up speed, total/down/up bytes, duration, VPS status, tunnel phase, realtime chart, settings and logout.
-- Selective, versioned compression primitive with size/entropy checks and decompression-bomb limit (not wired into the VLESS path because the server cannot decompress it).
+- Selective, versioned compression primitive with size/entropy checks, CRC32 verification and decompression-bomb limit (not wired into the VLESS path because the server cannot decompress it).
+- Assets regenerated from the supplied gateway illustration: app icon, in-app images, launch image, accent colors and external banner/icon; generator kept in `scripts/generate_assets.py`.
+- Account quota display and full data-usage breakdown from `/api/friend/me`, `/api/friend/usage`, `/api/friend/live` and `/api/friend/speedtests`.
+- App lock via Face ID/PIN, keychain-backed SPKI SHA-256 pinning with TLS verify block, TCP keepalive/no-delay, and 5 ms packet batching.
 - Extension-point protocols for future transports/scheduling/congestion/quality prediction.
 
 ## Missing / not done
-- **No build, no compile, no IPA, no device test** (Linux environment has no Swift/Xcode).
+- **No device test** (Linux environment; IPA built on GitHub Actions but not installed or exercised on iPhone).
 - **No authenticated verification**: no account credentials were supplied, so login, config retrieval, and real VLESS handshake are untested.
 - **No VPS-side changes** (client-only scope, per your decision): WireGuard deployment, `/api/auth/refresh`, `/api/vpn/config|status|metrics`, HTTPS on 23952, rate-limit/audit review are all still absent on the server.
 - **TLS trust model**: certificate validation uses system trust; no server public-key pinning is configured because no pin material was provided.
