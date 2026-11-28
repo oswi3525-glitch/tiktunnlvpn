@@ -54,7 +54,7 @@ Danh sách chi tiết (ID → trạng thái):
 | L1 | ICMP/ICMPv6 không được chuyển tiếp qua tunnel | **Không sửa** — giới hạn thiết kế userspace TCP/UDP; đã ghi rõ trong UI & báo cáo |
 | L2 | Endpoint public dùng DB khác → UUID không tồn tại | **Blocker backend** (`CONNECTIVITY_AUDIT.md` của repo tham chiếu) |
 | L3 | API chạy HTTP, không có TLS trên 23952 | **Blocker backend**; không tự bật tắt verify SSL |
-| L4 | Không có Xcode/entitlement/thiết bị trong môi trường Linux | **Blocker môi trường** |
+| L4 | Không có entitlement đã ký và iPhone trong môi trường này (build CI đã xanh) | **Blocker thiết bị/signing** |
 | L5 | Userspace TCP thiếu window scaling/SACK/reassembly/PMTUD | **Giới hạn kỹ thuật**, cần test thiết bị thật |
 
 ## 2. Danh sách file đã thay đổi
@@ -155,7 +155,7 @@ Chi tiết tại `V2RAY_INTEGRATION_AUDIT.md`. Kết luận: repo tham chiếu l
 
 ## 9. Chức năng chưa thể kiểm chứng
 
-- Build/archive/export IPA (không có Xcode).
+- Build/archive/export IPA: **đã xong qua CI** (release `v30`).
 - Ký với provisioning profile có `packet-tunnel-provider`.
 - iOS hiển thị hộp thoại cấp quyền VPN trên thiết bị thật.
 - `startVPNTunnel` / `startTunnel` thực tế chạy được trên iPhone.
@@ -171,11 +171,11 @@ Chi tiết tại `V2RAY_INTEGRATION_AUDIT.md`. Kết luận: repo tham chiếu l
 |---|---|
 | `xcodebuild`, `swift`, `xcrun` | **Không tồn tại** (`which` → không tìm thấy) |
 | Hệ điều hành | Linux x86_64 (Codespaces), không phải macOS |
-| Build app target | Không thể thực hiện trong môi trường này |
-| Build Packet Tunnel target | Không thể thực hiện |
-| Extension embedding | Không kiểm chứng được tại đây; `project.yml` đã khai báo `embed: true, codeSign: true` |
-| Signing / entitlement | Không kiểm chứng; cần profile có packet-tunnel-provider |
-| Lỗi compile | **Không có toolchain để phát hiện** — đã rà soát tĩnh (xem mục 11) |
+| Build app target | **PASS** — GitHub Actions `macos-15`, Xcode 16.4, run `46123610898` |
+| Build Packet Tunnel target | **PASS** — archive chứa extension; embed/codeSign theo `project.yml` |
+| Extension embedding | **PASS** — archive + IPA được tạo thành công (`embed: true, codeSign: true`) |
+| Signing / entitlement | IPA **unsigned**; cần profile có `packet-tunnel-provider` để cài thiết bị |
+| Lỗi compile | **0** — `xcodegen generate`, unit tests và `clean archive` đều thành công |
 
 Lệnh để chạy trên macOS (đã có trong `.github/workflows/ios-build.yml`):
 ```
@@ -200,9 +200,10 @@ xcodebuild -project TikFlow.xcodeproj -scheme TikFlow -configuration Release \
 
 | Loại | Kết quả |
 |---|---|
-| Unit test | **Không chạy được** (không có Xcode). 8 test cases được định nghĩa trong `Tests/TikFlowTests.swift`, bao gồm 3 case mới |
+| Unit test | **PASS 8/8, 0 failures** (GitHub Actions run `46123610898`) |
 | Integration test API | **Không chạy được** (không có credential thật). Hợp đồng được đối chiếu trực tiếp với `APP_API.md` và `tests/app-api-test.js` của repo tham chiếu (37 checks phía server) |
-| Thiết bị thật | **Không có** |
+| Thiết bị thật | **Không có** — chưa ký/cài chạy iPhone |
+| Archive / IPA | **PASS** — release `v30`, asset `TikFlow-unsigned.ipa` |
 
 ## 13. Vấn đề còn tồn tại
 
@@ -212,14 +213,14 @@ xcodebuild -project TikFlow.xcodeproj -scheme TikFlow -configuration Release \
 4. ICMP không đi qua tunnel; ping trong tunnel không hoạt động.
 5. RTT hiển thị là RTT tới API `/api/net/ping`, không phải RTT tới VLESS data path.
 6. CPU/RAM/packet loss của extension không đo được; không hiển thị giá trị giả.
-7. Chưa verify build/signing/đăng ký VPN/connect trên iPhone.
+7. Build/archive/unit test đã verify trên CI; signing, đăng ký VPN và connect trên iPhone thì chưa.
 8. App lock dùng `UserDefaults.standard` cho cờ bật/tắt — không phải secret, chấp nhận được.
 
 ## 14. Tiêu chí hoàn thành — đối chiếu
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Không còn lỗi compile có thể khắc phục | Rà soát tĩnh sạch; **không thể khẳng định compile** do thiếu toolchain |
+| Không còn lỗi compile có thể khắc phục | **Đạt** — CI build/archive thành công, 0 compile error |
 | API đúng contract | Đã đối chiếu & triển khai; chưa chạy với credential thật |
 | Không lỗi hiển thị nghiêm trọng | Đã sửa các lỗi phát hiện; chưa render trên simulator |
 | VPN config tạo/lưu đúng quy trình | Đã triển khai theo API chính thức |

@@ -1,11 +1,11 @@
 # Status — Completed vs Missing
 
 ## Build status
-- GitHub Actions run `46107254972` passed with Xcode 16.4 on `macos-15`; 5/5 unit tests passed.
+- GitHub Actions run `46123610898` passed with Xcode 16.4 on `macos-15`; 8/8 unit tests passed, unsigned archive/IPA published as release `v30`.
 - Unsigned IPA published to GitHub Release `v29` as `TikFlow-unsigned.ipa`.
 - Light/dark/system themes are selectable in Settings; VLESS handshake now sends the flow addon when configured.
 - App version `0.1.0`; each signed-in account shows its own VLESS UUID on the dashboard.
-- Still not installed or run on an iPhone 11; signing and device tests remain with the user.
+- Still not installed or run on an iPhone 11; signing, VPN consent and device tests remain with the user.
 
 ## Completed (compiled; not device-verified)
 - Repository audit and live VPS protocol identification (VLESS/sing-box, not WireGuard).
