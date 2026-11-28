@@ -59,6 +59,8 @@ actor TCPFlow {
         var attempts: Int
     }
     private var pending = Data()
+    private var isSessionReady = false
+    private var queuedWrites: [Data] = []
     private var readTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var lastActivity = Date()
@@ -108,6 +110,13 @@ actor TCPFlow {
                 else if targetIP.count == 16 { dest = .ipv6(targetIP, targetPort) }
                 else { await close(); return }
                 try await session.open(command: .tcp, destination: dest)
+                isSessionReady = true
+                let queued = queuedWrites
+                queuedWrites.removeAll()
+                for payload in queued {
+                    try await session.write(payload)
+                    onBytes(Int64(payload.count), 0)
+                }
                 startReadLoop()
                 startRetryLoop()
             } catch {
@@ -125,11 +134,15 @@ actor TCPFlow {
         }
         if !segment.payload.isEmpty {
             clientNext = clientNext &+ UInt32(segment.payload.count)
-            do {
-                try await session.write(segment.payload)
-                onBytes(Int64(segment.payload.count), 0)
-            } catch {
-                await close()
+            if isSessionReady {
+                do {
+                    try await session.write(segment.payload)
+                    onBytes(Int64(segment.payload.count), 0)
+                } catch {
+                    await close()
+                }
+            } else if state != .idle {
+                queuedWrites.append(segment.payload)
             }
         }
         if segment.flags & TCPSegment.fin != 0 {
@@ -207,19 +220,15 @@ actor TCPFlow {
         seg[13] = flags
         seg[14] = 0xFF; seg[15] = 0xFF
         seg.append(payload)
-        let pseudoSource = version == 4 ? tun4() : tun6()
         let pseudoDest = clientIP
-        let c = IPPacket.transportChecksum(src: pseudoSource, dst: pseudoDest, proto: .tcp, segment: seg)
+        let c = IPPacket.transportChecksum(src: targetIP, dst: pseudoDest, proto: .tcp, segment: seg)
         seg[16] = UInt8(c >> 8); seg[17] = UInt8(c & 0xFF)
         let packet = version == 4
-            ? IPPacket.buildIPv4(src: pseudoSource, dst: pseudoDest, proto: .tcp, payload: seg, id: 0x1234)
-            : IPPacket.buildIPv6(src: pseudoSource, dst: pseudoDest, proto: .tcp, payload: seg)
+            ? IPPacket.buildIPv4(src: targetIP, dst: pseudoDest, proto: .tcp, payload: seg, id: 0x1234)
+            : IPPacket.buildIPv6(src: targetIP, dst: pseudoDest, proto: .tcp, payload: seg)
         sendPacket(packet)
         if !payload.isEmpty { onBytes(0, Int64(payload.count)) }
     }
-
-    private func tun4() -> Data { IPPacket.ipv4Bytes(IPPacket.tunIPv4) ?? Data([10, 9, 0, 1]) }
-    private func tun6() -> Data { IPPacket.ipv6Bytes(IPPacket.tunIPv6) ?? Data(repeating: 0, count: 16) }
 
     private func write32(_ d: inout Data, _ at: Int, _ value: UInt32) {
         d[at] = UInt8(value >> 24)

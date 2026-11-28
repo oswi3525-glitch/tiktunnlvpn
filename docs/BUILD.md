@@ -43,5 +43,7 @@ This repository was produced on Linux. There is **no Swift/Xcode toolchain in th
 12. Security: confirm no secrets in logs, TLS certificate validation active, no MITM of third-party TLS.
 
 ## Known verification gaps
-- No compile verification, no IPA, no device run, and no authenticated API call has been performed. No VPN tunnel has been proven operational.
-- The TCP-in-tunnel path uses a compact userspace TCP implementation; it requires on-device validation under real traffic before being considered production-ready.
+- No compile verification in this Linux workspace; the GitHub Actions workflow (`macos-15`, Xcode 16.4) is the compile reference. No device run and no authenticated API call has been performed here. No VPN tunnel has been proven operational.
+- The TCP-in-tunnel path uses a compact userspace TCP implementation; it requires on-device validation under real traffic before being considered production-ready. ICMP is not relayed; ping inside the tunnel is unavailable.
+- The backend API is plain HTTP on 23952; the ATS exception in `Info.plist` is required. Do not disable TLS verification anywhere — there is simply no TLS endpoint today.
+- The public `vn-hn.cldcode.host:23952` deployment uses a different DB from the credential-generating workspace, so a valid UUID must be deployed there before device tests can succeed.

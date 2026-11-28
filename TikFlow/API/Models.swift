@@ -150,4 +150,80 @@ struct SpeedtestUpload: Encodable, Sendable {
     let server: String
 }
 
+struct VPNConfigPayload: Decodable, Sendable {
+    let uuid: String?
+    let address: String?
+    let port: Int?
+    let network: String?
+    let security: String?
+    let sni: String?
+    let host: String?
+    let path: String?
+    let flow: String?
+    let name: String?
+    let mtu: Int?
+}
+
+struct VPNConfigResponse: Decodable, Sendable {
+    let ok: Bool
+    let ready: Bool?
+    let serverReady: Bool?
+    let accountReady: Bool?
+    let configReady: Bool?
+    let uri: String?
+    let config: VPNConfigPayload?
+    let subscriptionURL: String?
+    let mode: String?
+    let error: String?
+
+    var isReady: Bool {
+        ok && ready == true && serverReady != false && accountReady != false && configReady != false
+    }
+}
+
+struct VPNStatusResponse: Decodable, Sendable {
+    let ok: Bool
+    let serverReady: Bool?
+    let accountReady: Bool?
+    let configReady: Bool?
+    let tunnelActive: Bool?
+    let lastTrafficAt: String?
+    let usedBytes: Int64?
+    let remainingBytes: Int64?
+    let mode: String?
+    let publicEndpoint: String?
+    let serverTime: String?
+    let error: String?
+}
+
+struct VPNMetricsServer: Decodable, Sendable {
+    let apiLatencyMs: Double?
+    let reachable: Bool?
+    let mode: String?
+}
+
+struct VPNMetricsResponse: Decodable, Sendable {
+    let ok: Bool
+    let generatedAt: String?
+    let scope: String?
+    let active: Bool?
+    let tunnelOpen: Bool?
+    let lastTrafficAt: String?
+    let usedUpload: Int64?
+    let usedDownload: Int64?
+    let usedBytes: Int64?
+    let overheadBytes: Int64?
+    let quotaBytes: Int64?
+    let remainingBytes: Int64?
+    let upBps: Double?
+    let downBps: Double?
+    let totalBps: Double?
+    let rateWindowMs: Int?
+    let rateSource: String?
+    let liveUpBps: Double?
+    let liveDownBps: Double?
+    let server: VPNMetricsServer?
+    let note: String?
+}
+
 struct EmptyResponse: Decodable, Sendable {}

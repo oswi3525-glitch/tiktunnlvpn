@@ -43,6 +43,40 @@ final class TikFlowTests: XCTestCase {
         XCTAssertEqual(parsed.payload, payload)
     }
 
+    func testPublicTCPURIUsesPlaintextTransport() throws {
+        let uri = "vless://123e4567-e89b-12d3-a456-426614174000@vn-hn.cldcode.host:23952?encryption=none&type=tcp&security=none#Friend%201"
+        let cfg = try VLESSURI.parse(uri)
+        XCTAssertEqual(cfg.port, 23952)
+        XCTAssertEqual(cfg.network, .tcp)
+        XCTAssertEqual(cfg.security, .none)
+        XCTAssertEqual(cfg.name, "Friend 1")
+        XCTAssertNil(cfg.sni)
+    }
+
+    func testVPNConfigResponseDecoding() throws {
+        let json = """
+        {"ok":true,"ready":true,"server_ready":true,"account_ready":true,"config_ready":true,
+         "uri":"vless://123e4567-e89b-12d3-a456-426614174000@vn-hn.cldcode.host:23952?encryption=none&type=tcp&security=none#Friend",
+         "config":{"uuid":"123e4567-e89b-12d3-a456-426614174000","address":"vn-hn.cldcode.host",
+         "port":23952,"network":"tcp","security":"none"},"mode":"tcp"}
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let res = try decoder.decode(VPNConfigResponse.self, from: json)
+        XCTAssertTrue(res.isReady)
+        XCTAssertEqual(res.config?.port, 23952)
+        XCTAssertEqual(res.config?.security, "none")
+        XCTAssertTrue(String(res.uri ?? "").hasPrefix("vless://"))
+    }
+
+    func testTunnelPhaseCoversAuthorizationLifecycle() {
+        XCTAssertEqual(TunnelPhase.waitingForAuthorization.label, "Chờ cấp quyền VPN")
+        XCTAssertFalse(TunnelPhase.waitingForAuthorization.isActive)
+        XCTAssertTrue(TunnelPhase.preparing.isBusy)
+        XCTAssertTrue(TunnelPhase.connected.isActive)
+        XCTAssertTrue(TunnelPhase.failed.rawValue == "failed")
+    }
+
     func testCompressionRoundTripAndVersionGuard() throws {
         let compressor = SelectiveCompressor()
         let data = Data(repeating: 0x41, count: 2048)

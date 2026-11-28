@@ -2,6 +2,14 @@ import Foundation
 import Network
 import NetworkExtension
 
+private final class CompletionBox: @unchecked Sendable {
+    let handler: (Error?) -> Void
+
+    init(_ handler: @escaping (Error?) -> Void) {
+        self.handler = handler
+    }
+}
+
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var config: TunnelConfiguration?
     private var processor: PacketProcessor?
@@ -27,23 +35,43 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(TunnelConfigError.invalid("thiếu cấu hình"))
             return
         }
-        let settings = makeSettings(for: cfg)
-        setTunnelNetworkSettings(settings) { [weak self] error in
+        metrics.set(phase: "preparing")
+        let completion = CompletionBox(completionHandler)
+        Task { [weak self] in
             guard let self else { return }
-            if let error {
+            do {
+                try await self.validateCore(with: cfg)
+            } catch {
                 self.metrics.set(error: error.localizedDescription)
-                self.metrics.set(phase: "error")
-                completionHandler(error)
+                self.metrics.set(phase: "failed")
+                completion.handler(error)
                 return
             }
-            self.metrics.resetSession()
-            self.metrics.set(phase: "connected")
-            self.processor = PacketProcessor(config: cfg, packetFlow: self.packetFlow, metrics: self.metrics)
-            self.processor?.start()
-            self.startPathMonitor()
-            self.startWatchdog()
-            completionHandler(nil)
+            let settings = self.makeSettings(for: cfg)
+            self.setTunnelNetworkSettings(settings) { [weak self] error in
+                guard let self else { return }
+                if let error {
+                    self.metrics.set(error: error.localizedDescription)
+                    self.metrics.set(phase: "failed")
+                    completion.handler(error)
+                    return
+                }
+                self.metrics.resetSession()
+                self.metrics.set(phase: "connected")
+                self.processor = PacketProcessor(config: cfg, packetFlow: self.packetFlow, metrics: self.metrics)
+                self.processor?.start()
+                self.startPathMonitor()
+                self.startWatchdog()
+                completion.handler(nil)
+            }
         }
+    }
+
+    private func validateCore(with cfg: TunnelConfiguration) async throws {
+        let probe = VLESSSession(config: cfg)
+        defer { probe.close() }
+        guard let ip = IPPacket.ipv4Bytes("1.1.1.1") else { return }
+        try await probe.open(command: .tcp, destination: .ipv4(ip, 443))
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
@@ -67,8 +95,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let dict: [String: Any] = [
                 "bytesIn": m.bytesIn, "bytesOut": m.bytesOut,
                 "packetsIn": m.packetsIn, "packetsOut": m.packetsOut,
-                "rttMs": m.rttMs, "phase": m.phase,
-                "reconnectCount": m.reconnectCount, "startedAt": m.startedAt
+                "rttMs": m.rttMs, "jitterMs": m.jitterMs, "lossPct": m.lossPct,
+                "downSpeedBps": m.downSpeedBps, "upSpeedBps": m.upSpeedBps,
+                "phase": m.phase, "lastError": m.lastError ?? "",
+                "reconnectCount": m.reconnectCount, "startedAt": m.startedAt,
+                "updatedAt": m.updatedAt
             ]
             completionHandler?(try? JSONSerialization.data(withJSONObject: dict))
             return

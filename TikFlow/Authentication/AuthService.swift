@@ -11,12 +11,14 @@ private final class AuthObserverBox: @unchecked Sendable {
 }
 
 @MainActor
-final class AuthService: ObservableObject {
+final class AuthenticationManager: ObservableObject {
     @Published private(set) var state: AuthState = .signedOut
     @Published private(set) var lastError: String?
 
     private let api = APIClient.shared
     private let observerBox = AuthObserverBox()
+    private var loginGeneration = 0
+    private var restoreGeneration = 0
 
     init() {
         observerBox.token = NotificationCenter.default.addObserver(
@@ -46,10 +48,13 @@ final class AuthService: ObservableObject {
             lastError = "Vui lòng nhập username và password"
             return
         }
+        loginGeneration += 1
+        let generation = loginGeneration
         state = .authenticating
         lastError = nil
         do {
             let res = try await api.login(username: u, password: password)
+            guard generation == loginGeneration else { return }
             var csrf = ""
             var displayUsername = res.user?.username ?? u
             var role = res.role ?? res.user?.role ?? "friend"
@@ -75,8 +80,10 @@ final class AuthService: ObservableObject {
             stored?.bearerToken = token
             stored?.expiresAt = expiry
             try? stored?.save()
+            guard generation == loginGeneration else { return }
             state = .signedIn(role: role, username: displayUsername)
         } catch {
+            guard generation == loginGeneration else { return }
             StoredSession.clear()
             state = .signedOut
             lastError = error.localizedDescription
@@ -84,6 +91,8 @@ final class AuthService: ObservableObject {
     }
 
     func restoreSession() async {
+        restoreGeneration += 1
+        let generation = restoreGeneration
         guard var current = StoredSession.load() else {
             state = .signedOut
             return
@@ -91,11 +100,13 @@ final class AuthService: ObservableObject {
         state = .authenticating
         if current.isExpired {
             guard await api.refreshSession() else {
+                guard generation == restoreGeneration else { return }
                 StoredSession.clear()
                 state = .signedOut
                 lastError = "Phiên đăng nhập đã hết hạn"
                 return
             }
+            guard generation == restoreGeneration else { return }
             current = StoredSession.load() ?? current
         }
         do {
@@ -109,8 +120,8 @@ final class AuthService: ObservableObject {
                 if let token = me.token, !token.isEmpty { updated.bearerToken = token }
                 if let e = me.expiresIn { updated.expiresAt = Date().timeIntervalSince1970 + e }
             } catch APIError.unauthorized {
+                guard generation == restoreGeneration else { return }
                 guard current.bearerToken == nil else {
-                    // /me may not accept bearer tokens; the token itself is still valid.
                     try? updated.save()
                     state = .signedIn(role: updated.role, username: updated.username)
                     return
@@ -120,12 +131,13 @@ final class AuthService: ObservableObject {
                 lastError = "Phiên đăng nhập hết hạn"
                 return
             } catch {
-                // Offline or endpoint missing: keep the stored session and let
-                // individual API calls report their own errors.
+                guard generation == restoreGeneration else { return }
             }
+            guard generation == restoreGeneration else { return }
             try? updated.save()
             state = .signedIn(role: updated.role, username: updated.username)
         } catch {
+            guard generation == restoreGeneration else { return }
             StoredSession.clear()
             state = .signedOut
             lastError = error.localizedDescription
@@ -133,8 +145,12 @@ final class AuthService: ObservableObject {
     }
 
     func logout() async {
+        loginGeneration += 1
+        restoreGeneration += 1
         try? await api.rawRequest("/api/auth/logout", method: "POST", retryOn401: false)
         StoredSession.clear()
         state = .signedOut
     }
 }
+
+typealias AuthService = AuthenticationManager

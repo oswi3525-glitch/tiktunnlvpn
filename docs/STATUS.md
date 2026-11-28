@@ -27,7 +27,7 @@
 ## Missing / not done
 - **No device test** (Linux environment; IPA built on GitHub Actions but not installed or exercised on iPhone).
 - **No authenticated verification**: no account credentials were supplied, so login, config retrieval, and real VLESS handshake are untested.
-- **No VPS-side changes** (client-only scope, per your decision): WireGuard deployment, `/api/auth/refresh`, `/api/vpn/config|status|metrics`, HTTPS on 23952, rate-limit/audit review are all still absent on the server.
+- **No VPS-side changes** (client-only scope): HTTPS on 23952 and deployment of the correct account/DB to the public endpoint are still pending. `/api/auth/refresh` and `/api/vpn/config|status|metrics` **do exist** in the referenced backend (`APP_API.md`) and are now consumed by the client.
 - **TLS trust model**: certificate validation uses system trust; no server public-key pinning is configured because no pin material was provided.
 - **TCP userspace stack** is compact and needs real-traffic hardening (window scaling, SACK, out-of-order reassembly, PMTUD). It is not claimed production-ready.
 - **RTT/jitter** currently measured to the HTTP control endpoint (`/api/net/ping`), not to the VLESS data path.

@@ -11,16 +11,20 @@ struct DashboardView: View {
     private var phase: TunnelPhase { state.vpn.phase }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
                     statusHeader
                     connectButton
+                    if let error = state.vpnAuthorizationError {
+                        authorizationNotice(error)
+                    }
                     speedSection
                     quotaSection
                     SpeedChart(down: state.metrics.downHistory, up: state.metrics.upHistory)
                         .padding(14)
                         .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
+                    overlayEmptyChart
                     statsGrid
                     serverSection
                     securitySection
@@ -39,6 +43,7 @@ struct DashboardView: View {
             }
             .refreshable {
                 await state.metrics.refreshQuota()
+                await state.metrics.refreshVPNMetrics()
                 await state.metrics.measureRTT()
             }
             .background(TFTheme.background(scheme).ignoresSafeArea())
@@ -63,8 +68,12 @@ struct DashboardView: View {
                     .frame(width: 10, height: 10)
                 Text(phase.label).font(.headline)
             }
-            if phase == .connected {
+            if phase.isActive {
                 Text(durationText).font(.caption).foregroundStyle(.secondary)
+            }
+            if phase == .waitingForAuthorization {
+                Text("iOS sẽ hỏi xác nhận thêm cấu hình VPN")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
@@ -75,7 +84,7 @@ struct DashboardView: View {
     private var connectButton: some View {
         Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            if phase == .connected || phase == .reconnecting {
+            if phase.isActive {
                 state.disconnect()
             } else {
                 Task { await state.connect() }
@@ -83,25 +92,43 @@ struct DashboardView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(phase == .connected ? Color.tfDanger.opacity(0.18) : TFTheme.accent(scheme).opacity(0.18))
+                    .fill(phase.isActive ? Color.tfDanger.opacity(0.18) : TFTheme.accent(scheme).opacity(0.18))
                     .frame(width: 150, height: 150)
                 Circle()
-                    .fill(phase == .connected ? Color.tfDanger : TFTheme.accent(scheme))
+                    .fill(phase.isActive ? Color.tfDanger : TFTheme.accent(scheme))
                     .frame(width: 122, height: 122)
                 VStack(spacing: 4) {
-                    Image(systemName: phase == .connected ? "power" : "paperplane.fill")
+                    Image(systemName: phase.isActive ? "power" : "paperplane.fill")
                         .font(.system(size: 30, weight: .semibold))
-                    Text(phase == .connected ? "Ngắt" : "Kết nối")
+                    Text(phase.isActive ? "Ngắt" : "Kết nối")
                         .font(.subheadline.bold())
                 }
                 .foregroundStyle(.white)
-                if state.isLoadingConfig || phase == .connecting {
+                if state.isLoadingConfig || phase.isBusy {
                     ProgressView().tint(.white).offset(y: 56)
                 }
             }
         }
-        .disabled(state.isLoadingConfig || phase == .connecting || phase == .disconnecting)
+        .disabled(state.isLoadingConfig || phase.isBusy)
         .frame(maxWidth: .infinity)
+    }
+
+    private func authorizationNotice(_ error: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(error).font(.footnote).foregroundStyle(.tfWarning)
+            Button {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                Label("Mở Settings để kiểm tra quyền VPN", systemImage: "gear")
+                    .font(.footnote)
+            }
+            Button("Đã cấp quyền, thử lại") { Task { await state.connect() } }
+                .font(.footnote)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var speedSection: some View {
@@ -111,9 +138,11 @@ struct DashboardView: View {
                 Text("Hiệu năng").font(.headline)
                 Spacer()
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 metricCard(title: "Ping", value: state.metrics.rttMs > 0 ? String(format: "%.0f ms", state.metrics.rttMs) : "—",
                            color: state.metrics.rttMs > 0 && state.metrics.rttMs < 150 ? .tfSuccess : .tfWarning)
+                metricCard(title: "Jitter", value: state.metrics.jitterMs > 0 ? String(format: "%.0f ms", state.metrics.jitterMs) : "—",
+                           color: TFTheme.accent(scheme))
                 metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: TFTheme.accent(scheme))
                 metricCard(title: "Upload", value: formatSpeed(m.upSpeedBps), color: .tfSuccess)
             }
@@ -162,17 +191,31 @@ struct DashboardView: View {
         .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    @ViewBuilder
+    private var overlayEmptyChart: some View {
+        if m.packetsIn + m.packetsOut == 0 {
+            Text("Biểu đồ tốc độ sẽ hiển thị khi có lưu lượng thật đi qua tunnel")
+                .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
     private var statsGrid: some View {
-        let totalUsed: UInt64 = state.metrics.serverLive.map { UInt64(max(0, $0.usedBytes)) } ?? (m.bytesIn + m.bytesOut)
+        let totalUsed = m.bytesIn + m.bytesOut
+        let serverUsed = UInt64(max(0, state.metrics.vpnMetrics?.usedBytes
+                                    ?? state.metrics.serverLive?.usedBytes
+                                    ?? 0))
         return VStack(alignment: .leading, spacing: 10) {
             Text("Thống kê kết nối").font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                statCell("Tổng đã dùng", formatBytes(totalUsed))
-                statCell("Download", formatBytes(m.bytesIn))
-                statCell("Upload", formatBytes(m.bytesOut))
+                statCell("Tổng đã dùng (server)", formatBytes(serverUsed))
+                statCell("Download (device)", formatBytes(m.bytesIn))
+                statCell("Upload (device)", formatBytes(m.bytesOut))
+                statCell("Tổng device", formatBytes(totalUsed))
                 statCell("Thời gian", durationText)
                 statCell("Packets", "\(m.packetsIn + m.packetsOut)")
                 statCell("Reconnects", "\(m.reconnectCount)")
+                statCell("Core", state.metrics.coreStatusText)
             }
         }
         .padding(14)
@@ -190,7 +233,8 @@ struct DashboardView: View {
                 Image("ServerNode").resizable().frame(width: 22, height: 22)
                 Text("Thông tin server").font(.headline)
             }
-            statRow("Endpoint", state.config?.address ?? "vn-hn.cldcode.host:23952")
+            statRow("Tên máy chủ", state.config?.name ?? state.metrics.vpnStatus?.mode ?? "—")
+            statRow("Endpoint", state.config.map { "\($0.address):\($0.port)" } ?? state.metrics.vpnStatus?.publicEndpoint ?? "—")
             HStack {
                 Text("UUID của bạn").foregroundStyle(.secondary)
                 Spacer()
@@ -204,10 +248,12 @@ struct DashboardView: View {
                 .disabled(state.uuid == nil)
             }
             .font(.footnote)
-            statRow("Giao thức", "VLESS / \(state.config?.network.rawValue ?? "tcp")")
-            statRow("Bảo mật", state.config?.security.rawValue ?? "tls")
-            statRow("Trạng thái VPS", state.metrics.serverLive?.active == true ? "Đang kết nối" : "Không có session")
-            statRow("Tunnel", m.phase)
+            statRow("Giao thức", "VLESS / \(state.config?.network.rawValue.uppercased() ?? "—")")
+            statRow("Bảo mật", (state.config?.security == .tls ? "TLS" : "Không mã hóa"))
+            statRow("Trạng thái API", state.metrics.apiStatusText)
+            statRow("Trạng thái VPS", state.metrics.vpnStatus?.serverReady == true ? "Sẵn sàng" : "Không xác minh")
+            statRow("Tunnel", state.metrics.vpnMetrics?.active == true ? "Có lưu lượng" : "Chưa có lưu lượng")
+            statRow("Core", state.metrics.coreStatusText)
             if let err = state.metrics.serverError {
                 Text(err).font(.caption2).foregroundStyle(.tfWarning)
             }
@@ -221,12 +267,13 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image("ShieldSecure").resizable().frame(width: 22, height: 22)
-                Text("Bảo mật").font(.headline)
+                Text("Bảo mật & giới hạn").font(.headline)
             }
             statRow("Session", "Keychain · WhenUnlocked")
-            statRow("Mã hóa", "TLS 1.2+ · VLESS UUID")
+            statRow("API", "HTTP (máy chủ chưa có TLS)")
+            statRow("VLESS", "UUID riêng · TCP plaintext")
             statRow("DNS", "1.1.1.1 qua tunnel")
-            statRow("Giao thức", "Không MITM HTTPS")
+            statRow("Giới hạn", "ICMP chưa được chuyển tiếp")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -235,19 +282,21 @@ struct DashboardView: View {
 
     private func metricCard(title: String, value: String, color: Color) -> some View {
         VStack(spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
-                .minimumScaleFactor(0.7)
+            Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(value).font(.system(size: 15, weight: .semibold)).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.6)
         }
-        .frame(maxWidth: .infinity)
-        .padding(12)
-        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 14))
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .padding(8)
+        .background(TFTheme.panelLight(scheme), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func statCell(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(.caption2).foregroundStyle(.secondary)
-            Text(v).font(.subheadline.weight(.medium))
+            Text(k).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(v).font(.subheadline.weight(.medium)).lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
@@ -266,8 +315,8 @@ struct DashboardView: View {
     private var phaseColor: Color {
         switch phase {
         case .connected: return .tfSuccess
-        case .connecting, .reconnecting: return .tfWarning
-        case .error: return .tfDanger
+        case .connecting, .reasserting, .preparing, .waitingForAuthorization: return .tfWarning
+        case .failed: return .tfDanger
         default: return .tfMuted
         }
     }
@@ -275,8 +324,7 @@ struct DashboardView: View {
     private var activeError: String? {
         if let e = state.configError, !e.isEmpty { return e }
         if let e = state.vpn.lastError, !e.isEmpty { return e }
-        if phase == .connected || phase == .reconnecting,
-           let e = m.lastError, !e.isEmpty { return e }
+        if phase.isActive, let e = m.lastError, !e.isEmpty { return e }
         return nil
     }
 

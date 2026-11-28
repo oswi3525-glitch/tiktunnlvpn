@@ -14,6 +14,8 @@ actor UDPFlow {
     private var readTask: Task<Void, Never>?
     private var lastActivity = Date()
     private var closed = false
+    private var isOpening = false
+    private var isReady = false
 
     init(config: TunnelConfiguration, parsed: ParsedPacket, segment: UDPSegment,
          sendPacket: @Sendable @escaping (Data) -> Void,
@@ -36,18 +38,11 @@ actor UDPFlow {
     func send(_ segment: UDPSegment) async {
         guard !closed else { return }
         lastActivity = Date()
-        if readTask == nil {
-            do {
-                let dest: VLESSDestination
-                if targetIP.count == 4 { dest = .ipv4(targetIP, targetPort) }
-                else if targetIP.count == 16 { dest = .ipv6(targetIP, targetPort) }
-                else { await close(); return }
-                try await session.open(command: VLESSCommand.udp, destination: dest)
-                startReadLoop()
-            } catch {
-                await close()
-                return
-            }
+        do {
+            try await ensureSession()
+        } catch {
+            await close()
+            return
         }
         var frame = Data()
         var len = UInt16(segment.payload.count).bigEndian
@@ -59,6 +54,22 @@ actor UDPFlow {
         } catch {
             await close()
         }
+    }
+
+    private func ensureSession() async throws {
+        while isOpening && !isReady {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard !isReady else { return }
+        isOpening = true
+        defer { isOpening = false }
+        let dest: VLESSDestination
+        if targetIP.count == 4 { dest = .ipv4(targetIP, targetPort) }
+        else if targetIP.count == 16 { dest = .ipv6(targetIP, targetPort) }
+        else { throw TransportError.authFailed("Địa chỉ đích không hợp lệ") }
+        try await session.open(command: .udp, destination: dest)
+        isReady = true
+        startReadLoop()
     }
 
     private func startReadLoop() {
@@ -94,12 +105,11 @@ actor UDPFlow {
         let total = 8 + payload.count
         seg[4] = UInt8(total >> 8); seg[5] = UInt8(total & 0xFF)
         seg.append(payload)
-        let src = version == 4 ? (IPPacket.ipv4Bytes(IPPacket.tunIPv4) ?? Data([10, 9, 0, 1])) : (IPPacket.ipv6Bytes(IPPacket.tunIPv6) ?? Data(repeating: 0, count: 16))
-        let c = IPPacket.transportChecksum(src: src, dst: clientIP, proto: .udp, segment: seg)
+        let c = IPPacket.transportChecksum(src: targetIP, dst: clientIP, proto: .udp, segment: seg)
         seg[6] = UInt8(c >> 8); seg[7] = UInt8(c & 0xFF)
         let packet = version == 4
-            ? IPPacket.buildIPv4(src: src, dst: clientIP, proto: .udp, payload: seg, id: 0x5678)
-            : IPPacket.buildIPv6(src: src, dst: clientIP, proto: .udp, payload: seg)
+            ? IPPacket.buildIPv4(src: targetIP, dst: clientIP, proto: .udp, payload: seg, id: 0x5678)
+            : IPPacket.buildIPv6(src: targetIP, dst: clientIP, proto: .udp, payload: seg)
         sendPacket(packet)
         onBytes(0, Int64(payload.count))
         lastActivity = Date()

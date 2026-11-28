@@ -37,7 +37,7 @@ struct LoginView: View {
                     Button {
                         busy = true
                         Task {
-                            await state.auth.login(username: username, password: password)
+                            await state.login(username: username, password: password)
                             busy = false
                         }
                     } label: {

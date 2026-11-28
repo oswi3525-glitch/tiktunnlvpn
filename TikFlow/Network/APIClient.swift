@@ -25,14 +25,18 @@ enum APIError: LocalizedError, Equatable {
             return "Tên đăng nhập hoặc mật khẩu không đúng"
         case "user_not_found", "unknown_user":
             return "Không tìm thấy tài khoản"
-        case "account_disabled", "disabled", "suspended":
-            return "Tài khoản đã bị khóa"
+        case "account_disabled", "disabled", "suspended", "account_unavailable":
+            return "Tài khoản đã bị khóa hoặc không khả dụng"
         case "exhausted", "quota_exceeded", "expired":
             return "Tài khoản đã hết hạn hoặc hết dung lượng"
+        case "invalid_refresh":
+            return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
         case "unauthorized":
             return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
         case "csrf_failed", "bad_csrf", "csrf_mismatch":
             return "Phiên bảo mật không hợp lệ. Vui lòng đăng nhập lại."
+        case "too_many_attempts":
+            return "Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau 15 phút."
         default:
             return code
         }
@@ -42,9 +46,12 @@ enum APIError: LocalizedError, Equatable {
 actor APIClient {
     static let shared = APIClient()
 
+    private static let maxAttempts = 3
+
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
+    private var refreshTask: Task<Bool, Never>?
 
     init(session: URLSession? = nil) {
         if let session {
@@ -55,6 +62,7 @@ actor APIClient {
             config.timeoutIntervalForRequest = 12
             config.timeoutIntervalForResource = 30
             config.urlCache = nil
+            config.httpMaximumConnectionsPerHost = 4
             self.session = URLSession(configuration: config)
         }
         let d = JSONDecoder()
@@ -67,7 +75,8 @@ actor APIClient {
 
     func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil,
                                requiresAuth: Bool = true, retryOn401: Bool = true) async throws -> T {
-        let data = try await rawRequest(path, method: method, body: body, requiresAuth: requiresAuth)
+        let data = try await rawRequest(path, method: method, body: body,
+                                        requiresAuth: requiresAuth, retryOn401: retryOn401)
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
@@ -76,7 +85,8 @@ actor APIClient {
     }
 
     func rawRequest(_ path: String, method: String = "GET", body: Data? = nil,
-                    requiresAuth: Bool = true, retryOn401: Bool = true) async throws -> Data {
+                    requiresAuth: Bool = true, retryOn401: Bool = true,
+                    attempt: Int = 0) async throws -> Data {
         guard let url = URL(string: TikFlowConstants.apiBaseURL + path) else {
             throw APIError.transport("URL không hợp lệ")
         }
@@ -96,7 +106,7 @@ actor APIClient {
             }
         }
 
-        let (data, response) = try await perform(req)
+        let (data, response) = try await performWithRetry(req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let errText = errorText(from: data)
 
@@ -107,17 +117,46 @@ actor APIClient {
             let refreshed = canRefreshToken ? await refreshSession() : await refreshCSRF()
             if refreshed {
                 return try await rawRequest(path, method: method, body: body,
-                                            requiresAuth: requiresAuth, retryOn401: false)
+                                            requiresAuth: requiresAuth, retryOn401: false,
+                                            attempt: attempt)
             }
             StoredSession.clear()
             NotificationCenter.default.post(name: TikFlowConstants.sessionDidExpire, object: nil)
             throw APIError.unauthorized
         }
         if status == 429 { throw APIError.rateLimited }
+        if status >= 500 && attempt < Self.maxAttempts - 1 {
+            await Self.backoff(attempt)
+            return try await rawRequest(path, method: method, body: body,
+                                        requiresAuth: requiresAuth, retryOn401: retryOn401,
+                                        attempt: attempt + 1)
+        }
         guard (200..<300).contains(status) else {
             throw APIError.server(errText.isEmpty ? "HTTP \(status)" : errText)
         }
         return data
+    }
+
+    private func performWithRetry(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        var lastError: APIError = .transport("Không xác định")
+        for attempt in 0..<Self.maxAttempts {
+            do {
+                return try await perform(req)
+            } catch let error as APIError {
+                lastError = error
+                guard case .transport = error, attempt < Self.maxAttempts - 1 else { throw error }
+            } catch {
+                lastError = .transport(error.localizedDescription)
+            }
+            await Self.backoff(attempt)
+        }
+        throw lastError
+    }
+
+    private static func backoff(_ attempt: Int) async {
+        let base = min(2.0, 0.25 * pow(2, Double(attempt)))
+        let delay = base + Double.random(in: 0...0.08)
+        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
     }
 
     private func perform(_ req: URLRequest) async throws -> (Data, URLResponse) {
@@ -130,7 +169,7 @@ actor APIClient {
 
     private func refreshCSRF() async -> Bool {
         guard var s = StoredSession.load() else { return false }
-        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/me") else { return false }
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + TikFlowConstants.mePath) else { return false }
         var req = URLRequest(url: url)
         req.setValue(s.cookie, forHTTPHeaderField: "Cookie")
         do {
@@ -147,29 +186,39 @@ actor APIClient {
     }
 
     func refreshSession() async -> Bool {
-        guard var s = StoredSession.load(), let refreshToken = s.refreshToken else { return false }
-        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/refresh") else { return false }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 12
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(RefreshRequest(refreshToken: refreshToken))
-        do {
-            let (data, resp) = try await perform(req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
-            let decoded = try decoder.decode(RefreshResponse.self, from: data)
-            guard decoded.ok != false else { return false }
-            if let token = decoded.bearerToken {
+        if let task = refreshTask { return await task.value }
+        let session = self.session
+        let task = Task { () -> Bool in
+            guard var s = StoredSession.load(), let refreshToken = s.refreshToken else { return false }
+            guard let url = URL(string: TikFlowConstants.apiBaseURL + TikFlowConstants.refreshPath) else { return false }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 12
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let encoder = JSONEncoder()
+            encoder.keyEncodingStrategy = .convertToSnakeCase
+            req.httpBody = try? encoder.encode(RefreshRequest(refreshToken: refreshToken))
+            do {
+                let (data, resp) = try await session.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+                let decoder = JSONDecoder()
+                decoder.keyDecodingStrategy = .convertFromSnakeCase
+                let decoded = try decoder.decode(RefreshResponse.self, from: data)
+                guard decoded.ok != false, let token = decoded.bearerToken else { return false }
                 s.bearerToken = token
                 s.expiresAt = decoded.expiresIn.map { Date().timeIntervalSince1970 + $0 }
+                if let next = decoded.refreshToken, !next.isEmpty { s.refreshToken = next }
+                if let csrf = decoded.csrf, !csrf.isEmpty { s.csrf = csrf }
+                try s.save()
+                return true
+            } catch {
+                return false
             }
-            if let next = decoded.refreshToken, !next.isEmpty { s.refreshToken = next }
-            if let csrf = decoded.csrf, !csrf.isEmpty { s.csrf = csrf }
-            try s.save()
-            return true
-        } catch {
-            return false
         }
+        refreshTask = task
+        let value = await task.value
+        refreshTask = nil
+        return value
     }
 
     private func errorText(from data: Data) -> String {
@@ -204,7 +253,7 @@ actor APIClient {
         req.timeoutInterval = 12
         req.httpBody = try? JSONEncoder().encode(LoginRequest(username: username, password: password))
 
-        let (data, response) = try await perform(req)
+        let (data, response) = try await performWithRetry(req)
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
         if status == 404 { return nil }

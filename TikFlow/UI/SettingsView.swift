@@ -39,7 +39,11 @@ struct SettingsView: View {
                         busy = true
                         Task {
                             do {
-                                let cfg = try await VPNConfigService().loadConfiguration()
+                                let cfg = try await VPNConfigurationProvider().loadConfiguration()
+                                await MainActor.run {
+                                    state.config = cfg
+                                    state.uuid = cfg.uuid
+                                }
                                 info = "Đã tải cấu hình: \(cfg.address):\(cfg.port) · \(cfg.network.rawValue) · \(cfg.security.rawValue)"
                             } catch {
                                 info = error.localizedDescription
@@ -78,7 +82,7 @@ struct SettingsView: View {
                     }
                     Button("Thêm SHA-256 public key") { showPinInput = true }
                     if let pinError { Text(pinError).font(.caption2).foregroundStyle(.tfDanger) }
-                    Text("Pin là hash SPKI của certificate server. Khi có pin, handshake chỉ thành công nếu khớp.")
+                    Text("Pin là SHA-256 của public key lấy từ certificate. Khi có pin, handshake VLESS TLS chỉ thành công nếu khớp. API hiện dùng HTTP nên pin không áp dụng cho API.")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -101,7 +105,7 @@ struct SettingsView: View {
                     }
                 }
             } message: {
-                Text("Dán hash SPKI SHA-256 của certificate server.")
+                Text("Dán hash SHA-256 của public key certificate server.")
             }
         }
     }

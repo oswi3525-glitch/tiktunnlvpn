@@ -98,6 +98,8 @@ targets:
       - path: Tests
       - path: Shared/VLESSURI.swift
       - path: Shared/TunnelModels.swift
+      - path: TikFlow/API/Models.swift
+      - path: TikFlow/VPN/TunnelPhase.swift
       - path: TikFlow/Compression/SelectiveCompressor.swift
       - path: TikFlowTunnel/IPPacket.swift
     dependencies:

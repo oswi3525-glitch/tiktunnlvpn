@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var unlocked = false
 
     var body: some View {
@@ -27,16 +28,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: state.auth.state)
-        .task { await state.onAppear() }
         .onChange(of: state.auth.state) { newState in
             guard case .signedIn = newState else {
                 unlocked = false
                 return
-            }
-            state.metrics.start()
-            Task {
-                await state.metrics.measureRTT()
-                await state.loadUUID()
             }
             guard AppLock.isEnabled else {
                 unlocked = true
@@ -46,6 +41,19 @@ struct RootView: View {
             Task {
                 let ok = await AppLock.authenticate(reason: "Mở TikFlow VPN")
                 unlocked = ok
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .active:
+                Task {
+                    await state.onAppear()
+                    if state.auth.isSignedIn { state.metrics.start() }
+                }
+            case .background:
+                state.metrics.stop()
+            default:
+                break
             }
         }
     }

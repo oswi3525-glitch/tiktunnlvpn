@@ -32,10 +32,12 @@ Date: 2026-11-28. All findings are from live probes; nothing was guessed from po
 - Framework: Fastify (from `{"message":"Route GET:/vpn not found","error":"Not Found","statusCode":404}`).
 - Plain HTTP on 23952; an ATS exception is required in the iOS app (documented in API.md as a known gap).
 
-## Missing server-side capabilities (identified, not implemented — client-only scope)
-- `/api/auth/refresh`, `/api/vpn/config`, `/api/vpn/status`, `/api/vpn/metrics` do not exist.
-- No bearer/JWT token scheme; no public-key pinning metadata exposed.
+## Server-side capabilities (re-audited 2026-11-28 against the referenced backend)
+- `/api/auth/refresh`, `/api/vpn/config`, `/api/vpn/status`, `/api/vpn/metrics` **do exist** in the current `oswi3525-glitch/v2ray` repository (`APP_API.md`, `tests/app-api-test.js`) and are now integrated into the client. The earlier note that they were absent described an older deployment.
+- Bearer token auth exists; refresh tokens are single-use and rotated. Tokens are stored server-side as SHA-256 hashes.
+- No public-key pinning metadata is exposed by the server; the client keeps a user-supplied pin store for VLESS TLS only.
 - Server CPU/RAM metrics are admin-only (`/api/monitor/server`), so a normal friend account cannot show them in-app. The dashboard therefore shows session/live data available to the account plus locally measured tunnel metrics.
+- The public host is a different deployment/DB from the workspace that generated the credentials (`CONNECTIVITY_AUDIT.md` in the reference repo), so UUID-based VLESS auth cannot be verified from this client workspace.
 
 ## Permissions still required for any VPS-side work
 - SSH access (currently port 22 filtered, no credentials supplied).
