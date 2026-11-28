@@ -1,0 +1,112 @@
+import Foundation
+
+struct LoginRequest: Encodable, Sendable {
+    let username: String
+    let password: String
+}
+
+struct LoginResponse: Decodable, Sendable {
+    let csrf: String?
+    let role: String?
+    let ok: Bool?
+    let error: String?
+}
+
+struct MeResponse: Decodable, Sendable {
+    let ok: Bool?
+    let role: String?
+    let username: String?
+    let displayName: String?
+    let csrf: String?
+    let error: String?
+}
+
+struct FriendMe: Decodable, Sendable {
+    let user: FriendUser
+}
+
+struct FriendUser: Decodable, Sendable {
+    let username: String
+    let displayName: String
+    let enabled: Bool
+    let exhausted: Bool
+    let quotaBytes: Int64?
+    let usedUpload: Int64?
+    let usedDownload: Int64?
+    let expiresAt: String?
+}
+
+struct FriendLive: Decodable, Sendable {
+    let active: Bool
+    let usedBytes: Int64
+    let remainingBytes: Int64?
+    let downBps: Double
+    let upBps: Double
+}
+
+struct FriendUsage: Decodable, Sendable {
+    let usedBytes: Int64
+}
+
+struct ImportResponse: Decodable, Sendable {
+    let ok: Bool
+    let ready: Bool?
+    let uri: String?
+    let remainingBytes: Int64?
+    let serverReady: Bool?
+    let links: ImportLinks?
+    let fallback: ImportFallback?
+    let error: String?
+}
+
+struct ImportLinks: Decodable, Sendable {
+    let subscription: String?
+    let node: String?
+}
+
+struct ImportFallback: Decodable, Sendable {
+    let openUrl: String?
+    let fileUrl: String?
+}
+
+struct DeviceProfile: Encodable, Sendable {
+    let id: String
+    let name: String
+    let platform: String
+    let kind: String
+    let agentHash: String
+    let clientVersion: String
+}
+
+struct SpeedtestRecord: Decodable, Sendable {
+    let ts: String
+    let mode: String
+    let pingMs: Double
+    let jitterMs: Double
+    let packetLossPct: Double
+    let downloadMbps: Double
+    let uploadMbps: Double
+    let bytesUsed: Int64
+    let durationS: Double
+    let server: String?
+    let verified: Bool?
+}
+
+struct SpeedtestsResponse: Decodable, Sendable {
+    let tests: [SpeedtestRecord]
+}
+
+struct SpeedtestUpload: Encodable, Sendable {
+    let mode: String
+    let verified: Bool
+    let pingMs: Double
+    let jitterMs: Double
+    let packetLossPct: Double
+    let downloadMbps: Double
+    let uploadMbps: Double
+    let bytesUsed: Int64
+    let durationS: Double
+    let server: String
+}
+
+struct EmptyResponse: Decodable, Sendable {}

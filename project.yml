@@ -1,0 +1,85 @@
+name: TikFlow
+options:
+  bundleIdPrefix: com.tikflow
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: NO
+
+targets:
+  TikFlow:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
+    sources:
+      - path: TikFlow
+      - path: Shared
+    info:
+      path: TikFlow/Info.plist
+      properties:
+        CFBundleDisplayName: TikFlow VPN
+        CFBundleName: TikFlow
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+          NSExceptionDomains:
+            vn-hn.cldcode.host:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: true
+        LSRequiresIPhoneOS: true
+    entitlements:
+      path: TikFlow/TikFlow.entitlements
+      properties:
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+        com.apple.security.application-groups:
+          - group.com.tikflow.vpn
+    dependencies:
+      - target: TikFlowTunnel
+        embed: true
+        codeSign: true
+
+  TikFlowTunnel:
+    type: app-extension
+    platform: iOS
+    configFiles:
+      Debug: Config/Tunnel.xcconfig
+      Release: Config/Tunnel.xcconfig
+    sources:
+      - path: TikFlowTunnel
+      - path: Shared
+    info:
+      path: TikFlowTunnel/Info.plist
+      properties:
+        CFBundleDisplayName: TikFlowTunnel
+        CFBundlePackageType: XPC!
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: PacketTunnelProvider
+    entitlements:
+      path: TikFlowTunnel/TikFlowTunnel.entitlements
+      properties:
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+        com.apple.security.application-groups:
+          - group.com.tikflow.vpn
+
+schemes:
+  TikFlow:
+    build:
+      targets:
+        TikFlow: all
+        TikFlowTunnel: all
+    archive:
+      revealArchiveInOrganizer: true

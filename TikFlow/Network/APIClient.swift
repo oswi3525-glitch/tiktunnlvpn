@@ -1,0 +1,165 @@
+import Foundation
+
+enum APIError: LocalizedError, Equatable {
+    case unauthorized
+    case server(String)
+    case transport(String)
+    case invalidResponse
+    case rateLimited
+
+    var errorDescription: String? {
+        switch self {
+        case .unauthorized: return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
+        case .server(let m): return m
+        case .transport(let m): return "Không kết nối được máy chủ: \(m)"
+        case .invalidResponse: return "Phản hồi máy chủ không hợp lệ"
+        case .rateLimited: return "Quá nhiều yêu cầu. Vui lòng thử lại sau."
+        }
+    }
+}
+
+actor APIClient {
+    static let shared = APIClient()
+
+    private let session: URLSession
+    private let decoder: JSONDecoder
+    private let encoder: JSONEncoder
+
+    init(session: URLSession = URLSession(configuration: .default)) {
+        self.session = session
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        self.decoder = d
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        self.encoder = e
+    }
+
+    func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil,
+                               requiresAuth: Bool = true, retryOn401: Bool = true) async throws -> T {
+        let data = try await rawRequest(path, method: method, body: body, requiresAuth: requiresAuth)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+
+    func rawRequest(_ path: String, method: String = "GET", body: Data? = nil,
+                    requiresAuth: Bool = true, retryOn401: Bool = true) async throws -> Data {
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + path) else {
+            throw APIError.transport("URL không hợp lệ")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 12
+        if body != nil {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        req.httpBody = body
+
+        if requiresAuth, let s = StoredSession.load() {
+            req.setValue(s.cookie, forHTTPHeaderField: "Cookie")
+            if !s.csrf.isEmpty {
+                req.setValue(s.csrf, forHTTPHeaderField: "x-csrf-token")
+            }
+        }
+
+        let (data, response) = try await perform(req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let errText = errorText(from: data)
+
+        if status == 401 && retryOn401 && requiresAuth {
+            if await refreshCSRF() {
+                return try await rawRequest(path, method: method, body: body,
+                                            requiresAuth: requiresAuth, retryOn401: false)
+            }
+            StoredSession.clear()
+            throw APIError.unauthorized
+        }
+        if status == 429 { throw APIError.rateLimited }
+        guard (200..<300).contains(status) else {
+            throw APIError.server(errText.isEmpty ? "HTTP \(status)" : errText)
+        }
+        return data
+    }
+
+    private func perform(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.dataTask(for: req)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+    }
+
+    private func refreshCSRF() async -> Bool {
+        guard var s = StoredSession.load() else { return false }
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/me") else { return false }
+        var req = URLRequest(url: url)
+        req.setValue(s.cookie, forHTTPHeaderField: "Cookie")
+        do {
+            let (data, resp) = try await perform(req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+            let me = try decoder.decode(MeResponse.self, from: data)
+            guard let csrf = me.csrf, !csrf.isEmpty else { return false }
+            s.csrf = csrf
+            try? s.save()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func errorText(from data: Data) -> String {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return String(data: data.prefix(200), encoding: .utf8) ?? ""
+        }
+        return (obj["error"] as? String) ?? (obj["message"] as? String) ?? ""
+    }
+
+    func encode<T: Encodable>(_ value: T) -> Data? {
+        try? encoder.encode(value)
+    }
+
+    func login(username: String, password: String) async throws -> LoginResponse {
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/login") else {
+            throw APIError.transport("URL không hợp lệ")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 12
+        req.httpBody = try? JSONEncoder().encode(LoginRequest(username: username, password: password))
+
+        let (data, response) = try await perform(req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let text = String(data: data.prefix(300), encoding: .utf8) ?? ""
+        guard (200..<300).contains(status) else {
+            if status == 429 { throw APIError.rateLimited }
+            let msg = errorText(from: data)
+            throw APIError.server(msg.isEmpty ? text : msg)
+        }
+        let decoded = try decoder.decode(LoginResponse.self, from: data)
+        let headerValue = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
+        let cookies = Self.cookiePairs(from: headerValue)
+        let sessionCookie = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        guard !sessionCookie.isEmpty else { throw APIError.invalidResponse }
+        let csrf = decoded.csrf ?? cookies[TikFlowConstants.csrfCookieName] ?? ""
+        let stored = StoredSession(cookie: sessionCookie, csrf: csrf,
+                                   username: username, role: decoded.role ?? "friend", expiresAt: nil)
+        try? stored.save()
+        return decoded
+    }
+
+    private static func cookiePairs(from header: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for part in header.split(separator: ",") where part.contains("=") {
+            let kv = part.split(separator: "=", maxSplits: 1)
+            let key = kv[0].trimmingCharacters(in: .whitespaces)
+            var value = kv[1].trimmingCharacters(in: .whitespaces)
+            if let semi = value.firstIndex(of: ";") { value = String(value[..<semi]) }
+            out[key] = value
+        }
+        return out
+    }
+}

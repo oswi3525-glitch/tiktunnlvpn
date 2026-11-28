@@ -1,0 +1,28 @@
+# Status — Completed vs Missing
+
+## Completed (source written; not compiled or device-verified)
+- Repository audit and live VPS protocol identification (VLESS/sing-box, not WireGuard).
+- iOS client structure per requested layout (`TikFlow/`, `TikFlowTunnel/`, `Shared/`, `Backend/`, `docs/`).
+- Auth against the real `/api/auth/login`, `/api/auth/me`, `/api/auth/logout` flow with cookie + CSRF handling and 401 refresh.
+- Keychain session storage (`WhenUnlockedThisDeviceOnly`); no password persisted.
+- VLESS URI parsing (TCP/WS, TLS/none, SNI/host/path/flow), with strict validation.
+- `NEPacketTunnelProvider` with IPv4 + IPv6 default routes, DNS sent through the tunnel, MTU, `includeAllNetworks`, local-network exclusion.
+- Native VLESS transport over Network.framework (TLS 1.2+, WebSocket framing when configured).
+- Packet path: IPv4/IPv6 parse + checksums, per-flow TCP termination, UDP framing, idle eviction, batching via `readPackets`, async processing.
+- Metrics counters (bytes, packets, speeds, duration, reconnects) published to the app through the App Group once per second.
+- SwiftUI login + dark dashboard with real values: status, RTT, down/up speed, total/down/up bytes, duration, VPS status, tunnel phase, realtime chart, settings and logout.
+- Selective, versioned compression primitive with size/entropy checks and decompression-bomb limit (not wired into the VLESS path because the server cannot decompress it).
+- Extension-point protocols for future transports/scheduling/congestion/quality prediction.
+
+## Missing / not done
+- **No build, no compile, no IPA, no device test** (Linux environment has no Swift/Xcode).
+- **No authenticated verification**: no account credentials were supplied, so login, config retrieval, and real VLESS handshake are untested.
+- **No VPS-side changes** (client-only scope, per your decision): WireGuard deployment, `/api/auth/refresh`, `/api/vpn/config|status|metrics`, HTTPS on 23952, rate-limit/audit review are all still absent on the server.
+- **TLS trust model**: certificate validation uses system trust; no server public-key pinning is configured because no pin material was provided.
+- **TCP userspace stack** is compact and needs real-traffic hardening (window scaling, SACK, out-of-order reassembly, PMTUD). It is not claimed production-ready.
+- **RTT/jitter** currently measured to the HTTP control endpoint (`/api/net/ping`), not to the VLESS data path.
+- **Packet loss, CPU/memory usage of the tunnel process** are not measured: the APIs requested for them either do not exist or are admin-only.
+- All 16 mandatory tests in the specification remain unexecuted.
+
+## Correctness rule applied
+Nothing is reported as working. The tunnel state becomes `Connected` only after `setTunnelNetworkSettings` completes successfully in the provider; the UI mirrors `NEVPNStatus` rather than assuming success.

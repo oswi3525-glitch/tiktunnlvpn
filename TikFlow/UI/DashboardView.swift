@@ -1,0 +1,203 @@
+import SwiftUI
+
+struct DashboardView: View {
+    @EnvironmentObject private var state: AppState
+    @State private var showSettings = false
+
+    private var m: TunnelMetrics { state.metrics.metrics }
+    private var phase: TunnelPhase { state.vpn.phase }
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 18) {
+                    statusHeader
+                    connectButton
+                    speedSection
+                    SpeedChart(down: state.metrics.downHistory, up: state.metrics.upHistory)
+                        .padding(14)
+                        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+                    statsGrid
+                    serverSection
+                    securitySection
+                    if let err = state.configError ?? state.vpn.lastError {
+                        Text(err).font(.footnote).foregroundStyle(.tfDanger)
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color.tfBackground.ignoresSafeArea())
+            .navigationTitle("TikFlow VPN")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                    }
+                }
+            }
+            .sheet(isPresented: $showSettings) { SettingsView() }
+        }
+    }
+
+    private var statusHeader: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(phaseColor)
+                    .frame(width: 10, height: 10)
+                Text(phase.label).font(.headline)
+            }
+            if phase == .connected {
+                Text(durationText).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var connectButton: some View {
+        Button {
+            if phase == .connected || phase == .reconnecting {
+                state.disconnect()
+            } else {
+                Task { await state.connect() }
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(phase == .connected ? Color.tfDanger.opacity(0.18) : Color.tfAccent.opacity(0.18))
+                    .frame(width: 150, height: 150)
+                Circle()
+                    .fill(phase == .connected ? Color.tfDanger : Color.tfAccent)
+                    .frame(width: 122, height: 122)
+                VStack(spacing: 4) {
+                    Image(systemName: phase == .connected ? "power" : "paperplane.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                    Text(phase == .connected ? "Ngắt" : "Kết nối")
+                        .font(.subheadline.bold())
+                }
+                .foregroundStyle(.white)
+                if state.isLoadingConfig || phase == .connecting {
+                    ProgressView().tint(.white).offset(y: 56)
+                }
+            }
+        }
+        .disabled(state.isLoadingConfig || phase == .connecting || phase == .disconnecting)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var speedSection: some View {
+        HStack(spacing: 12) {
+            metricCard(title: "Ping", value: state.metrics.rttMs > 0 ? String(format: "%.0f ms", state.metrics.rttMs) : "—",
+                       color: state.metrics.rttMs > 0 && state.metrics.rttMs < 150 ? .tfSuccess : .tfWarning)
+            metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: .tfAccent)
+            metricCard(title: "Upload", value: formatSpeed(m.upSpeedBps), color: .tfSuccess)
+        }
+    }
+
+    private var statsGrid: some View {
+        let totalUsed = state.metrics.serverLive?.usedBytes ?? (m.bytesIn + m.bytesOut)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Thống kê kết nối").font(.headline)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                statCell("Tổng đã dùng", formatBytes(totalUsed))
+                statCell("Download", formatBytes(m.bytesIn))
+                statCell("Upload", formatBytes(m.bytesOut))
+                statCell("Thời gian", durationText)
+                statCell("Packets", "\(m.packetsIn + m.packetsOut)")
+                statCell("Reconnects", "\(m.reconnectCount)")
+            }
+        }
+        .padding(14)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var serverSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Thông tin server").font(.headline)
+            statRow("Endpoint", state.config?.address ?? "vn-hn.cldcode.host:23952")
+            statRow("Giao thức", "VLESS / \(state.config?.network.rawValue ?? "tcp")")
+            statRow("Bảo mật", state.config?.security.rawValue ?? "tls")
+            statRow("Trạng thái VPS", state.metrics.serverLive?.active == true ? "Đang kết nối" : "Không có session")
+            statRow("Tunnel", m.phase)
+            if let err = state.metrics.serverError {
+                Text(err).font(.caption2).foregroundStyle(.tfWarning)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var securitySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Bảo mật").font(.headline)
+            statRow("Session", "Keychain · WhenUnlocked")
+            statRow("Mã hóa", "TLS 1.2+ · VLESS UUID")
+            statRow("DNS", "1.1.1.1 qua tunnel")
+            statRow("Giao thức", "Không MITM HTTPS")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func metricCard(title: String, value: String, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(12)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func statCell(_ k: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(k).font(.caption2).foregroundStyle(.secondary)
+            Text(v).font(.subheadline.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.tfPanelLight, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func statRow(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundStyle(.secondary)
+            Spacer()
+            Text(v).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .font(.footnote)
+    }
+
+    private var phaseColor: Color {
+        switch phase {
+        case .connected: return .tfSuccess
+        case .connecting, .reconnecting: return .tfWarning
+        case .error: return .tfDanger
+        default: return .tfMuted
+        }
+    }
+
+    private var durationText: String {
+        guard m.startedAt > 0 else { return "—" }
+        let s = max(0, Date().timeIntervalSince1970 - m.startedAt)
+        return String(format: "%02d:%02d:%02d", Int(s) / 3600, (Int(s) / 60) % 60, Int(s) % 60)
+    }
+
+    private func formatSpeed(_ bps: Double) -> String {
+        let mbps = bps / 1_000_000
+        return mbps >= 1 ? String(format: "%.1f Mb/s", mbps) : String(format: "%.0f KB/s", bps / 1000)
+    }
+
+    private func formatBytes(_ b: Int64) -> String {
+        let d = Double(b)
+        if d >= 1e9 { return String(format: "%.2f GB", d / 1e9) }
+        if d >= 1e6 { return String(format: "%.1f MB", d / 1e6) }
+        if d >= 1e3 { return String(format: "%.0f KB", d / 1e3) }
+        return "\(b) B"
+    }
+}
