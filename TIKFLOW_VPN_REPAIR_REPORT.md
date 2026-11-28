@@ -73,7 +73,25 @@ Không thể verify entitlements thực tế của binary đã ký trong môi tr
 
 ## 7. Kết quả build
 
-Cập nhật sau khi push (xem mục 7 sau khi CI).
+Vòng lặp AUDIT → FIX → BUILD → LOG → FIX → REBUILD đã chạy đủ:
+
+| Run | Kết quả | Nguyên nhân / sửa |
+|---|---|---|
+| `46127629629` | FAIL | `UIDevice.current.systemVersion` main-actor-isolated trong struct nonisolated → đổi sang `ProcessInfo.processInfo.operatingSystemVersionString` (`f56144d`) |
+| `46127751072` | FAIL | Test target thiếu `SharedStore.swift` → thêm vào `project.yml` (`97739cb`) |
+| `46127931656` | **PASS** | 4m47s, Xcode 16.4, `macos-15` |
+
+| Bước | Kết quả |
+|---|---|
+| XcodeGen / Main App / Extension compile | PASS |
+| Unit test | **10/10 PASS, 0 failures** |
+| Archive unsigned | PASS — release `v35`, asset `TikFlow-unsigned.ipa` |
+| Principal class trong IPA mới | **Đã kiểm tra bằng giải nén**: `TikFlowTunnel.PacketTunnelProvider` (đúng module) |
+| Bundle ID extension trong IPA mới | `com.tikflow.vpn.TikFlowTunnel` (khớp `providerBundleIdentifier`) |
+| Signing artifacts trong IPA mới | Vẫn không có (`embedded.mobileprovision`/entitlements) — đúng vì CI build unsigned |
+| Signing trên thiết bị | Chưa — cần Apple Developer profile |
+
+Không có lỗi compile nào còn lại.
 
 ## 8. Kết quả kiểm thử
 
@@ -120,10 +138,10 @@ Cập nhật sau khi push (xem mục 7 sau khi CI).
 
 | Cấp độ | Trạng thái |
 |---|---|
-| Source compiled | pending CI |
-| App built | pending CI |
-| Extension embedded | Có trong IPA v32; cần build lại sau sửa principal class |
-| IPA archived/exported | v32 là unsigned archive/IPA; signed export chưa có |
+| Source compiled | **PASS** (run `46127931656`) |
+| App built | **PASS** |
+| Extension embedded | **PASS** — IPA v35 có appex, principal class đã đúng module, Bundle ID khớp |
+| IPA archived/exported | **Unsigned** archive/IPA v35; signed export chưa có |
 | VPN configuration installed | **Chưa** — cần thiết bị |
 | VPN tunnel connected | **Chưa** |
 | Traffic routed through VPN | **Chưa** |

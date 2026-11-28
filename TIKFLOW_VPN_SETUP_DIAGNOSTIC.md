@@ -76,6 +76,8 @@ Mỗi bản ghi chứa: timestamp, iOS version, app version, App Bundle ID, Exte
 
 ## 6. Giới hạn
 
-- Không có iPhone và không có Apple Developer credentials trong môi trường này → chưa thu thập được diagnostic record thật từ thiết bị.
+- Đã kiểm chứng IPA mới `v35`: `NSExtensionPrincipalClass = TikFlowTunnel.PacketTunnelProvider`, Bundle ID extension đúng.
+- IPA v35 vẫn **unsigned** (không có `embedded.mobileprovision`) nên trên thiết bị `signingValid = false`, `entitlementValid = false` — đây là kết quả kỳ vọng của CI build, không phải lỗi source.
+- Không có iPhone và không có Apple Developer credentials → chưa thu thập được diagnostic record thật từ thiết bị đã ký.
 - Kiểm tra entitlement bằng cách đọc chuỗi trong `embedded.mobileprovision` là phương pháp chẩn đoán thực tế, không thay thế việc kiểm tra entitlements trong Apple Developer Account và `codesign -d --entitlements`.
 - Không thể tự cấp entitlement hay tự ký IPA trong môi trường này.
