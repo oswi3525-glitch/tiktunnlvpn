@@ -1,15 +1,18 @@
-name: iOS Build
+name: iOS Unsigned Build
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  compile-check:
-    name: Compile check (no signing)
+  build:
     runs-on: macos-15
     timeout-minutes: 30
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,133 +28,55 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
-      - name: Build without signing
+      - name: Build unsigned archive
         run: |
           set -o pipefail
-          xcodebuild \
-            -project TikFlow.xcodeproj \
-            -scheme TikFlow \
-            -configuration Debug \
-            -destination generic/platform=iOS \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            ENABLE_BITCODE=NO \
-            build 2>&1 | tee "$RUNNER_TEMP/compile.log"
-
-      - name: Upload compile log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compile-log
-          path: ${{ runner.temp }}/compile.log
-          if-no-files-found: ignore
-
-  signed-ipa:
-    name: Signed IPA
-    needs: compile-check
-    if: vars.ENABLE_SIGNED_BUILD == 'true'
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.2'
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Decode signing assets
-        env:
-          CERT_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          APP_PROFILE_BASE64: ${{ secrets.APP_PROVISION_PROFILE_BASE64 }}
-          TUNNEL_PROFILE_BASE64: ${{ secrets.TUNNEL_PROVISION_PROFILE_BASE64 }}
-        run: |
-          set -euo pipefail
-          for v in CERT_BASE64 P12_PASSWORD KEYCHAIN_PASSWORD APP_PROFILE_BASE64 TUNNEL_PROFILE_BASE64; do
-            if [ -z "${!v}" ]; then echo "::error::Missing secret $v"; exit 1; fi
-          done
-          KEYCHAIN_PATH="$RUNNER_TEMP/tikflow.keychain-db"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          echo "$CERT_BASE64" | base64 --decode -o "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A \
-            -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: \
-            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$PROFILE_DIR"
-          echo "$APP_PROFILE_BASE64" | base64 --decode -o "$PROFILE_DIR/app.mobileprovision"
-          echo "$TUNNEL_PROFILE_BASE64" | base64 --decode -o "$PROFILE_DIR/tunnel.mobileprovision"
-          ls -l "$PROFILE_DIR"
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml
-
-      - name: Build archive
-        env:
-          TEAM_ID: ${{ secrets.TEAM_ID }}
-          SIGNING_IDENTITY: ${{ vars.SIGNING_IDENTITY || 'iPhone Developer' }}
-          TIKFLOW_PROFILE_NAME: ${{ vars.APP_PROFILE_NAME }}
-          TIKTUNNEL_PROFILE_NAME: ${{ vars.TUNNEL_PROFILE_NAME }}
-        run: |
-          set -o pipefail
-          for v in TEAM_ID TIKFLOW_PROFILE_NAME TIKTUNNEL_PROFILE_NAME; do
-            if [ -z "${!v}" ]; then echo "::error::Missing variable $v"; exit 1; fi
-          done
           xcodebuild \
             -project TikFlow.xcodeproj \
             -scheme TikFlow \
             -configuration Release \
             -destination generic/platform=iOS \
             -archivePath "$RUNNER_TEMP/TikFlow.xcarchive" \
-            TEAM_ID="$TEAM_ID" \
-            SIGNING_IDENTITY="$SIGNING_IDENTITY" \
-            TIKFLOW_PROFILE_NAME="$TIKFLOW_PROFILE_NAME" \
-            TIKTUNNEL_PROFILE_NAME="$TIKTUNNEL_PROFILE_NAME" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_BITCODE=NO \
             clean archive 2>&1 | tee "$RUNNER_TEMP/build.log"
 
-      - name: Export IPA
-        env:
-          TEAM_ID: ${{ secrets.TEAM_ID }}
-          TIKFLOW_PROFILE_NAME: ${{ vars.APP_PROFILE_NAME }}
-          TIKTUNNEL_PROFILE_NAME: ${{ vars.TUNNEL_PROFILE_NAME }}
-          EXPORT_METHOD: ${{ vars.EXPORT_METHOD || 'development' }}
+      - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          PLIST="$RUNNER_TEMP/exportOptions.plist"
-          cat > "$PLIST" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-          <key>method</key><string>$EXPORT_METHOD</string>
-          <key>teamID</key><string>$TEAM_ID</string>
-          <key>signingStyle</key><string>manual</string>
-          <key>provisioningProfiles</key><dict>
-          <key>com.tikflow.vpn</key><string>$TIKFLOW_PROFILE_NAME</string>
-          <key>com.tikflow.vpn.TikFlowTunnel</key><string>$TIKTUNNEL_PROFILE_NAME</string>
-          </dict></dict></plist>
-          EOF
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/TikFlow.xcarchive" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$PLIST"
+          APP="$RUNNER_TEMP/TikFlow.xcarchive/Products/Applications/TikFlow.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Archive does not contain $APP"
+            find "$RUNNER_TEMP/TikFlow.xcarchive/Products" -maxdepth 4 -type d | head -30
+            exit 1
+          fi
+          STAGE="$RUNNER_TEMP/ipa-stage"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/TikFlow.app"
+          cd "$STAGE"
+          zip -qry "$RUNNER_TEMP/TikFlow-unsigned.ipa" Payload
+          ls -lh "$RUNNER_TEMP/TikFlow-unsigned.ipa"
 
-      - name: Upload IPA
-        if: success()
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TikFlow-IPA
-          path: ${{ runner.temp }}/export/*.ipa
+          name: TikFlow-unsigned-IPA
+          path: ${{ runner.temp }}/TikFlow-unsigned.ipa
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: TikFlow unsigned build ${{ github.run_number }}
+          body: |
+            Unsigned IPA. Sign it yourself before installing on iPhone.
+
+            Commit: ${{ github.sha }}
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: ${{ runner.temp }}/TikFlow-unsigned.ipa
+          fail_on_asset_exist: true
 
       - name: Upload build log on failure
         if: failure()
