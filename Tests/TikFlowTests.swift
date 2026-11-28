@@ -77,6 +77,14 @@ final class TikFlowTests: XCTestCase {
         XCTAssertTrue(TunnelPhase.failed.rawValue == "failed")
     }
 
+    func testVPNSetupStatesAreSeparateFromConnectionPhases() {
+        XCTAssertNotEqual(VPNSetupState.vpnReady.rawValue, TunnelPhase.connected.rawValue)
+        XCTAssertEqual(VPNSetupState.requestingPermission.label, "Đang yêu cầu quyền")
+        XCTAssertTrue(VPNSetupState.savingConfiguration.isBusy)
+        XCTAssertFalse(VPNSetupState.authorizationRequired.isReady)
+        XCTAssertEqual(TikFlowConstants.configMarkerKey, "tikflow.installed")
+    }
+
     func testCompressionRoundTripAndVersionGuard() throws {
         let compressor = SelectiveCompressor()
         let data = Data(repeating: 0x41, count: 2048)

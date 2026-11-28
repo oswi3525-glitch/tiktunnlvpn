@@ -12,8 +12,10 @@ struct RootView: View {
             case .signedIn:
                 if AppLock.isEnabled && !unlocked {
                     lockedView
-                } else {
+                } else if state.vpn.setupState.isReady {
                     DashboardView()
+                } else {
+                    VPNSetupView()
                 }
             case .authenticating:
                 ZStack {

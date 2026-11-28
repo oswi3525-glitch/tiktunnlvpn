@@ -18,6 +18,7 @@ enum TikFlowConstants {
     static let deviceIDKey = "tikflow.device.id"
 
     static let tunnelBundleID = "com.tikflow.vpn.TikFlowTunnel"
+    static let configMarkerKey = "tikflow.installed"
 }
 
 enum VLESSNetwork: String, Codable, Sendable {

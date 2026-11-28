@@ -6,9 +6,19 @@ struct DashboardView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var showSettings = false
     @State private var showDataUsage = false
+    @State private var showServer = false
 
     private var m: TunnelMetrics { state.metrics.metrics }
     private var phase: TunnelPhase { state.vpn.phase }
+
+    private var coreReady: Bool {
+        m.phase == "connected" && (m.lastError ?? "").isEmpty
+    }
+
+    private var displayPhase: TunnelPhase {
+        if phase == .connected && !coreReady { return .connecting }
+        return phase
+    }
 
     var body: some View {
         NavigationStack {
@@ -50,13 +60,19 @@ struct DashboardView: View {
             .navigationTitle("TikFlow VPN")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
+                    HStack {
+                        Button { showServer = true } label: {
+                            Image(systemName: "server.rack")
+                        }
+                        Button { showSettings = true } label: {
+                            Image(systemName: "gearshape")
+                        }
                     }
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showDataUsage) { DataUsageView() }
+            .sheet(isPresented: $showServer) { ServerView() }
         }
     }
 
@@ -66,9 +82,13 @@ struct DashboardView: View {
                 Circle()
                     .fill(phaseColor)
                     .frame(width: 10, height: 10)
-                Text(phase.label).font(.headline)
+                Text(displayPhase.label).font(.headline)
             }
-            if phase.isActive {
+            if phase == .connected && !coreReady {
+                Text("iOS đã kết nối; đang chờ Packet Tunnel xác nhận")
+                    .font(.caption2).foregroundStyle(.tfWarning)
+            }
+            if phase.isActive && coreReady {
                 Text(durationText).font(.caption).foregroundStyle(.secondary)
             }
             if phase == .waitingForAuthorization {
@@ -252,8 +272,10 @@ struct DashboardView: View {
             statRow("Bảo mật", (state.config?.security == .tls ? "TLS" : "Không mã hóa"))
             statRow("Trạng thái API", state.metrics.apiStatusText)
             statRow("Trạng thái VPS", state.metrics.vpnStatus?.serverReady == true ? "Sẵn sàng" : "Không xác minh")
+            statRow("VPN Setup", state.vpn.setupState.label)
             statRow("Tunnel", state.metrics.vpnMetrics?.active == true ? "Có lưu lượng" : "Chưa có lưu lượng")
             statRow("Core", state.metrics.coreStatusText)
+            statRow("Core phản hồi", state.vpn.providerAlive == true ? "Có" : "Chưa xác minh")
             if let err = state.metrics.serverError {
                 Text(err).font(.caption2).foregroundStyle(.tfWarning)
             }
@@ -313,7 +335,7 @@ struct DashboardView: View {
     }
 
     private var phaseColor: Color {
-        switch phase {
+        switch displayPhase {
         case .connected: return .tfSuccess
         case .connecting, .reasserting, .preparing, .waitingForAuthorization: return .tfWarning
         case .failed: return .tfDanger

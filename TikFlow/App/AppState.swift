@@ -11,6 +11,7 @@ final class AppState: ObservableObject {
     @Published var vpn = VPNManager()
     @Published var metrics = MetricsManager()
     @Published var config: TunnelConfiguration?
+    @Published var setupConfig: TunnelConfiguration?
     @Published var configError: String?
     @Published var isLoadingConfig = false
     @Published var uuid: String?
@@ -18,6 +19,7 @@ final class AppState: ObservableObject {
 
     private let observerBox = AppStateObserverBox()
     private var connectGeneration = 0
+    private var setupGeneration = 0
     private var didStartSession = false
 
     init() {
@@ -30,6 +32,7 @@ final class AppState: ObservableObject {
                 self?.didStartSession = false
                 self?.uuid = nil
                 self?.config = nil
+                self?.setupConfig = nil
             }
         }
     }
@@ -41,6 +44,7 @@ final class AppState: ObservableObject {
     }
 
     func onAppear() async {
+        await vpn.checkConfiguration()
         guard !didStartSession else { return }
         await auth.restoreSession()
         if auth.isSignedIn {
@@ -68,6 +72,53 @@ final class AppState: ObservableObject {
         uuid = await VPNConfigurationProvider().currentUUID()
     }
 
+    func prepareSetup() async {
+        setupGeneration += 1
+        let generation = setupGeneration
+        await vpn.checkConfiguration()
+        guard !vpn.setupState.isReady else { return }
+        await loadSetupConfiguration(generation: generation)
+    }
+
+    func recheckSetup() async {
+        setupGeneration += 1
+        let generation = setupGeneration
+        await vpn.checkConfiguration()
+        guard !vpn.setupState.isReady else { return }
+        await loadSetupConfiguration(generation: generation)
+    }
+
+    private func loadSetupConfiguration(generation: Int) async {
+        isLoadingConfig = true
+        configError = nil
+        defer {
+            if generation == setupGeneration { isLoadingConfig = false }
+        }
+        do {
+            let cfg = try await VPNConfigurationProvider().loadConfiguration()
+            guard generation == setupGeneration else { return }
+            setupConfig = cfg
+        } catch {
+            guard generation == setupGeneration else { return }
+            configError = error.localizedDescription
+        }
+    }
+
+    func installVPN() async {
+        setupGeneration += 1
+        let generation = setupGeneration
+        configError = nil
+        do {
+            let cfg = setupConfig ?? try await VPNConfigurationProvider().loadConfiguration()
+            guard generation == setupGeneration else { return }
+            setupConfig = cfg
+            try await vpn.installConfiguration(config: cfg)
+        } catch {
+            guard generation == setupGeneration else { return }
+            configError = error.localizedDescription
+        }
+    }
+
     func connect() async {
         connectGeneration += 1
         let generation = connectGeneration
@@ -81,8 +132,12 @@ final class AppState: ObservableObject {
             let cfg = try await VPNConfigurationProvider().loadConfiguration()
             guard generation == connectGeneration else { return }
             config = cfg
+            setupConfig = cfg
             do {
                 try await vpn.connect(config: cfg)
+                if vpn.phase == .connected {
+                    await vpn.probeProvider()
+                }
             } catch let error as VPNManagerError where error.suggestsOpeningSettings {
                 vpnAuthorizationError = error.localizedDescription
                 configError = nil
@@ -99,11 +154,13 @@ final class AppState: ObservableObject {
 
     func logout() async {
         connectGeneration += 1
+        setupGeneration += 1
         vpn.disconnect()
         metrics.stop()
         didStartSession = false
         await auth.logout()
         config = nil
+        setupConfig = nil
         uuid = nil
         vpnAuthorizationError = nil
     }
