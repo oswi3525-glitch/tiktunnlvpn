@@ -79,7 +79,7 @@ targets:
           - group.com.tikflow.vpn
 
   TikFlowTests:
-    type: unit-test-bundle
+    type: bundle.unit-test
     platform: iOS
     sources:
       - path: Tests
