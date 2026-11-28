@@ -6,6 +6,7 @@ enum APIError: LocalizedError, Equatable {
     case transport(String)
     case invalidResponse
     case rateLimited
+    case missingEndpoint
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,7 @@ enum APIError: LocalizedError, Equatable {
         case .transport(let m): return "Không kết nối được máy chủ: \(m)"
         case .invalidResponse: return "Phản hồi máy chủ không hợp lệ"
         case .rateLimited: return "Quá nhiều yêu cầu. Vui lòng thử lại sau."
+        case .missingEndpoint: return "Endpoint không tồn tại trên máy chủ"
         }
     }
 
@@ -98,6 +100,8 @@ actor APIClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let errText = errorText(from: data)
 
+        if status == 404 { throw APIError.missingEndpoint }
+
         if status == 401 && retryOn401 && requiresAuth {
             let canRefreshToken = StoredSession.load()?.refreshToken != nil
             let refreshed = canRefreshToken ? await refreshSession() : await refreshCSRF()
@@ -179,7 +183,18 @@ actor APIClient {
     }
 
     func login(username: String, password: String) async throws -> LoginResponse {
-        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/login") else {
+        if let result = try await attemptLogin(TikFlowConstants.loginPath, username: username, password: password) {
+            return result
+        }
+        guard let fallback = try await attemptLogin(TikFlowConstants.legacyLoginPath,
+                                                    username: username, password: password) else {
+            throw APIError.missingEndpoint
+        }
+        return fallback
+    }
+
+    private func attemptLogin(_ path: String, username: String, password: String) async throws -> LoginResponse? {
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + path) else {
             throw APIError.transport("URL không hợp lệ")
         }
         var req = URLRequest(url: url)
@@ -189,7 +204,9 @@ actor APIClient {
         req.httpBody = try? JSONEncoder().encode(LoginRequest(username: username, password: password))
 
         let (data, response) = try await perform(req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        if status == 404 { return nil }
         let text = String(data: data.prefix(300), encoding: .utf8) ?? ""
         guard (200..<300).contains(status) else {
             if status == 429 { throw APIError.rateLimited }
@@ -200,7 +217,7 @@ actor APIClient {
         guard decoded.ok != false else {
             throw APIError.server(decoded.error ?? decoded.message ?? "Đăng nhập thất bại")
         }
-        let headerValue = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
+        let headerValue = http?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
         let cookies = Self.cookiePairs(from: headerValue)
         let sessionCookie = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
         let csrf = decoded.csrf ?? cookies[TikFlowConstants.csrfCookieName] ?? ""

@@ -5,6 +5,10 @@ enum TikFlowConstants {
     static let apiBaseURL = "http://vn-hn.cldcode.host:23952"
     static let apiHost = "vn-hn.cldcode.host"
     static let apiPort = 23952
+    static let loginPath = "/api/tikfl/login"
+    static let legacyLoginPath = "/api/auth/login"
+    static let refreshPath = "/api/auth/refresh"
+    static let mePath = "/api/auth/me"
     static let sessionCookieName = "tiktunnel_session"
     static let csrfCookieName = "tiktunnel_csrf"
 

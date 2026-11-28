@@ -10,6 +10,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var watchdogTask: Task<Void, Never>?
     private var lastPath: String = ""
     private var reconnectStartedAt: Date?
+    private var restartTask: Task<Void, Never>?
 
     override func startTunnel(options: [String: NSObject]? = nil,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -52,6 +53,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         pathMonitor = nil
         watchdogTask?.cancel()
         watchdogTask = nil
+        restartTask?.cancel()
+        restartTask = nil
         metrics.set(phase: "disconnected")
         metrics.publish()
         completionHandler()
@@ -107,11 +110,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard key != self.lastPath else { return }
             self.lastPath = key
             if path.status == .satisfied {
-                self.reasserting = true
                 self.metrics.noteReconnect()
                 self.reconnectStartedAt = Date()
                 self.metrics.set(phase: "reconnecting")
-                Task { @MainActor in
+                self.restartTask?.cancel()
+                self.restartTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    self.reasserting = true
                     self.processor?.stop()
                     guard let cfg = self.config else { return }
                     let p = PacketProcessor(config: cfg, packetFlow: self.packetFlow, metrics: self.metrics)
@@ -122,6 +129,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.reasserting = false
                 }
             } else {
+                self.restartTask?.cancel()
                 self.reconnectStartedAt = self.reconnectStartedAt ?? Date()
                 self.metrics.set(phase: "reconnecting")
             }

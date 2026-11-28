@@ -34,19 +34,30 @@ final class AuthService: ObservableObject {
         lastError = nil
         do {
             let res = try await api.login(username: u, password: password)
-            let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
-            if me.ok == false { throw APIError.unauthorized }
+            var csrf = ""
+            var displayUsername = res.user?.username ?? u
+            var role = res.role ?? res.user?.role ?? "friend"
+            var token = res.bearerToken
+            var expiry = res.expiresIn.map { Date().timeIntervalSince1970 + $0 }
+            do {
+                let me: MeResponse = try await api.request(TikFlowConstants.mePath, retryOn401: false)
+                if me.ok == false { throw APIError.unauthorized }
+                csrf = me.csrf ?? ""
+                displayUsername = me.username ?? me.user?.username ?? displayUsername
+                role = me.role ?? me.user?.role ?? role
+                if let t = me.token, !t.isEmpty { token = t }
+                if let e = me.expiresIn { expiry = Date().timeIntervalSince1970 + e }
+            } catch APIError.missingEndpoint {
+                csrf = StoredSession.load()?.csrf ?? ""
+            }
             var stored = StoredSession.load()
-            let resolvedCSRF = me.csrf ?? stored?.csrf ?? ""
-            let resolvedUsername = me.username ?? me.user?.username ?? u
-            let resolvedRole = me.role ?? me.user?.role ?? res.role ?? stored?.role ?? "friend"
-            stored?.csrf = resolvedCSRF
-            stored?.username = resolvedUsername
-            stored?.role = resolvedRole
-            if let token = me.token, !token.isEmpty { stored?.bearerToken = token }
-            if let expiresIn = me.expiresIn { stored?.expiresAt = Date().timeIntervalSince1970 + expiresIn }
+            stored?.csrf = csrf
+            stored?.username = displayUsername
+            stored?.role = role
+            stored?.bearerToken = token
+            stored?.expiresAt = expiry
             try? stored?.save()
-            state = .signedIn(role: resolvedRole, username: resolvedUsername)
+            state = .signedIn(role: role, username: displayUsername)
         } catch {
             StoredSession.clear()
             state = .signedOut
@@ -70,13 +81,18 @@ final class AuthService: ObservableObject {
             current = StoredSession.load() ?? current
         }
         do {
-            let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
-            if me.ok == false { throw APIError.unauthorized }
             var updated = current
-            if let csrf = me.csrf, !csrf.isEmpty { updated.csrf = csrf }
-            updated.username = me.username ?? me.user?.username ?? current.username
-            updated.role = me.role ?? me.user?.role ?? current.role
-            if let token = me.token, !token.isEmpty { updated.bearerToken = token }
+            do {
+                let me: MeResponse = try await api.request(TikFlowConstants.mePath, retryOn401: false)
+                if me.ok == false { throw APIError.unauthorized }
+                if let csrf = me.csrf, !csrf.isEmpty { updated.csrf = csrf }
+                updated.username = me.username ?? me.user?.username ?? current.username
+                updated.role = me.role ?? me.user?.role ?? current.role
+                if let token = me.token, !token.isEmpty { updated.bearerToken = token }
+                if let e = me.expiresIn { updated.expiresAt = Date().timeIntervalSince1970 + e }
+            } catch APIError.missingEndpoint {
+                // Server does not expose /me; the stored session was validated at login.
+            }
             try? updated.save()
             state = .signedIn(role: updated.role, username: updated.username)
         } catch {

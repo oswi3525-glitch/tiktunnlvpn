@@ -33,7 +33,7 @@ On `401 {"ok":false,"error":"unauthorized"}`, the existing web client calls `/ap
 
 ## Client login contract (for server-side adjustments)
 
-`POST /api/auth/login` — client sends `{"username":"...","password":"..."}`.
+`POST /api/tikfl/login` — client sends `{"username":"...","password":"..."}`. On HTTP 404 the client falls back to `POST /api/auth/login` for compatibility.
 The iOS client accepts either of these success shapes:
 
 1. Current shape: HTTP 200 + `Set-Cookie` + `{"csrf":"...","role":"friend"}`.
