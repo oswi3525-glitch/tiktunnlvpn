@@ -38,11 +38,13 @@ final class AuthService: ObservableObject {
             if me.ok == false { throw APIError.unauthorized }
             var stored = StoredSession.load()
             let resolvedCSRF = me.csrf ?? stored?.csrf ?? ""
-            let resolvedUsername = me.username ?? u
-            let resolvedRole = me.role ?? res.role ?? stored?.role ?? "friend"
+            let resolvedUsername = me.username ?? me.user?.username ?? u
+            let resolvedRole = me.role ?? me.user?.role ?? res.role ?? stored?.role ?? "friend"
             stored?.csrf = resolvedCSRF
             stored?.username = resolvedUsername
             stored?.role = resolvedRole
+            if let token = me.token, !token.isEmpty { stored?.bearerToken = token }
+            if let expiresIn = me.expiresIn { stored?.expiresAt = Date().timeIntervalSince1970 + expiresIn }
             try? stored?.save()
             state = .signedIn(role: resolvedRole, username: resolvedUsername)
         } catch {
@@ -53,18 +55,28 @@ final class AuthService: ObservableObject {
     }
 
     func restoreSession() async {
-        guard let s = StoredSession.load() else {
+        guard var current = StoredSession.load() else {
             state = .signedOut
             return
         }
         state = .authenticating
+        if current.isExpired {
+            guard await api.refreshSession() else {
+                StoredSession.clear()
+                state = .signedOut
+                lastError = "Phiên đăng nhập đã hết hạn"
+                return
+            }
+            current = StoredSession.load() ?? current
+        }
         do {
             let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
             if me.ok == false { throw APIError.unauthorized }
-            var updated = s
+            var updated = current
             if let csrf = me.csrf, !csrf.isEmpty { updated.csrf = csrf }
-            updated.username = me.username ?? s.username
-            updated.role = me.role ?? s.role
+            updated.username = me.username ?? me.user?.username ?? current.username
+            updated.role = me.role ?? me.user?.role ?? current.role
+            if let token = me.token, !token.isEmpty { updated.bearerToken = token }
             try? updated.save()
             state = .signedIn(role: updated.role, username: updated.username)
         } catch {

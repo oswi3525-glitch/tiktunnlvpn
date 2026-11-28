@@ -87,9 +87,10 @@ actor APIClient {
         req.httpBody = body
 
         if requiresAuth, let s = StoredSession.load() {
-            req.setValue(s.cookie, forHTTPHeaderField: "Cookie")
-            if !s.csrf.isEmpty {
-                req.setValue(s.csrf, forHTTPHeaderField: "x-csrf-token")
+            if !s.cookie.isEmpty { req.setValue(s.cookie, forHTTPHeaderField: "Cookie") }
+            if !s.csrf.isEmpty { req.setValue(s.csrf, forHTTPHeaderField: "x-csrf-token") }
+            if let token = s.bearerToken, !token.isEmpty {
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
         }
 
@@ -98,7 +99,9 @@ actor APIClient {
         let errText = errorText(from: data)
 
         if status == 401 && retryOn401 && requiresAuth {
-            if await refreshCSRF() {
+            let canRefreshToken = StoredSession.load()?.refreshToken != nil
+            let refreshed = canRefreshToken ? await refreshSession() : await refreshCSRF()
+            if refreshed {
                 return try await rawRequest(path, method: method, body: body,
                                             requiresAuth: requiresAuth, retryOn401: false)
             }
@@ -138,6 +141,32 @@ actor APIClient {
         }
     }
 
+    func refreshSession() async -> Bool {
+        guard var s = StoredSession.load(), let refreshToken = s.refreshToken else { return false }
+        guard let url = URL(string: TikFlowConstants.apiBaseURL + "/api/auth/refresh") else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 12
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(RefreshRequest(refreshToken: refreshToken))
+        do {
+            let (data, resp) = try await perform(req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+            let decoded = try decoder.decode(RefreshResponse.self, from: data)
+            guard decoded.ok != false else { return false }
+            if let token = decoded.bearerToken {
+                s.bearerToken = token
+                s.expiresAt = decoded.expiresIn.map { Date().timeIntervalSince1970 + $0 }
+            }
+            if let next = decoded.refreshToken, !next.isEmpty { s.refreshToken = next }
+            if let csrf = decoded.csrf, !csrf.isEmpty { s.csrf = csrf }
+            try s.save()
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private func errorText(from data: Data) -> String {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return String(data: data.prefix(200), encoding: .utf8) ?? ""
@@ -169,16 +198,23 @@ actor APIClient {
         }
         let decoded = try decoder.decode(LoginResponse.self, from: data)
         guard decoded.ok != false else {
-            throw APIError.server(decoded.error ?? "Đăng nhập thất bại")
+            throw APIError.server(decoded.error ?? decoded.message ?? "Đăng nhập thất bại")
         }
         let headerValue = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
         let cookies = Self.cookiePairs(from: headerValue)
         let sessionCookie = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
-        guard !sessionCookie.isEmpty else { throw APIError.invalidResponse }
         let csrf = decoded.csrf ?? cookies[TikFlowConstants.csrfCookieName] ?? ""
-        guard !csrf.isEmpty else { throw APIError.invalidResponse }
-        let stored = StoredSession(cookie: sessionCookie, csrf: csrf,
-                                   username: username, role: decoded.role ?? "friend", expiresAt: nil)
+        let token = decoded.bearerToken
+        guard !sessionCookie.isEmpty || token != nil else { throw APIError.invalidResponse }
+        let stored = StoredSession(
+            cookie: sessionCookie,
+            csrf: csrf,
+            username: decoded.user?.username ?? username,
+            role: decoded.role ?? decoded.user?.role ?? "friend",
+            expiresAt: decoded.expiresIn.map { Date().timeIntervalSince1970 + $0 },
+            bearerToken: token,
+            refreshToken: decoded.refreshToken
+        )
         try stored.save()
         return decoded
     }

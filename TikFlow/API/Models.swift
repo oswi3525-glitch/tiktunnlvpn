@@ -10,6 +10,44 @@ struct LoginResponse: Decodable, Sendable {
     let role: String?
     let ok: Bool?
     let error: String?
+    let message: String?
+    let token: String?
+    let accessToken: String?
+    let refreshToken: String?
+    let expiresIn: Double?
+    let user: AuthUser?
+
+    var bearerToken: String? {
+        if let token, !token.isEmpty { return token }
+        if let accessToken, !accessToken.isEmpty { return accessToken }
+        return nil
+    }
+}
+
+struct AuthUser: Decodable, Sendable {
+    let username: String?
+    let displayName: String?
+    let role: String?
+}
+
+struct RefreshRequest: Encodable, Sendable {
+    let refreshToken: String
+}
+
+struct RefreshResponse: Decodable, Sendable {
+    let ok: Bool?
+    let token: String?
+    let accessToken: String?
+    let refreshToken: String?
+    let expiresIn: Double?
+    let csrf: String?
+    let error: String?
+
+    var bearerToken: String? {
+        if let token, !token.isEmpty { return token }
+        if let accessToken, !accessToken.isEmpty { return accessToken }
+        return nil
+    }
 }
 
 struct MeResponse: Decodable, Sendable {
@@ -19,6 +57,9 @@ struct MeResponse: Decodable, Sendable {
     let displayName: String?
     let csrf: String?
     let error: String?
+    let token: String?
+    let expiresIn: Double?
+    let user: AuthUser?
 }
 
 struct FriendMe: Decodable, Sendable {

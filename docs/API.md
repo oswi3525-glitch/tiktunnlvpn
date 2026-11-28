@@ -31,6 +31,27 @@ Base URL: `http://vn-hn.cldcode.host:23952` (plain HTTP — see Security gaps).
 Requests with a body send `Content-Type: application/json` and `x-csrf-token`.
 On `401 {"ok":false,"error":"unauthorized"}`, the existing web client calls `/api/auth/me` to refresh CSRF and retries once. `TikFlow` mirrors this behaviour.
 
+## Client login contract (for server-side adjustments)
+
+`POST /api/auth/login` — client sends `{"username":"...","password":"..."}`.
+The iOS client accepts either of these success shapes:
+
+1. Current shape: HTTP 200 + `Set-Cookie` + `{"csrf":"...","role":"friend"}`.
+2. Token shape: HTTP 200 + `{"token":"<bearer>","refresh_token":"...","expires_in":3600,"role":"friend","user":{"username":"...","display_name":"..."}}`.
+
+`ok:false` or any non-2xx response is treated as failure; `error` / `message` is shown to the user, with known codes mapped to readable Vietnamese messages.
+
+Subsequent authenticated requests send, when available:
+- `Authorization: Bearer <token>`
+- `Cookie: <session cookies>`
+- `x-csrf-token: <csrf>`
+
+`POST /api/auth/refresh` — client sends `{"refresh_token":"..."}` when a 401 occurs and a refresh token exists. Accepted success shape: `{"token":"...","refresh_token":"...","expires_in":3600}` or `{"csrf":"..."}`. If this endpoint is absent, a 404 simply means the client falls back to the cookie/CSRF refresh path (`GET /api/auth/me`).
+
+`GET /api/auth/me` — may additionally return `token`, `expires_in` and `user`; all are optional.
+
+Important for the server team: do not return a session without either a usable cookie+CSRF pair or a bearer token. Never return the password or private keys in any auth response.
+
 ## Not present on the server (requested by the specification, not fabricated)
 - `POST /api/auth/refresh`
 - `GET /api/vpn/config`, `GET /api/vpn/status`, `GET /api/vpn/metrics`

@@ -80,6 +80,13 @@ struct StoredSession: Codable, Sendable {
     var username: String
     var role: String
     var expiresAt: Double?
+    var bearerToken: String?
+    var refreshToken: String?
+
+    var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return Date().timeIntervalSince1970 >= expiresAt
+    }
 
     static let store = KeychainStore()
 
