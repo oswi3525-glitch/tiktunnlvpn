@@ -8,6 +8,9 @@ It is triggered by a push to `main` or manually via `workflow_dispatch`.
 - The `packet-tunnel-provider` entitlement is **not granted by default**. Your App ID must have it approved by Apple and both provisioning profiles must contain it. Without that, the archive will fail at codesign no matter what the workflow does.
 - This workflow has never been executed. The Swift sources in this repo have not been compiled anywhere; expect compile errors on the first run. The build log is uploaded as an artifact on failure.
 
+## Current state
+First run (`46098606975`) failed at "Decode signing assets" with `Missing secret CERT_BASE64`. This is expected: no signing secrets are configured yet. No Swift compilation has happened.
+
 ## Required GitHub Secrets (Settings → Secrets and variables → Actions)
 | Name | Value |
 |---|---|
