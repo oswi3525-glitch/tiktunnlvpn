@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 struct VPNDiagnosticRecord: Codable, Sendable, Identifiable, Equatable {
     let id: String
@@ -34,7 +33,7 @@ struct VPNDiagnosticRecord: Codable, Sendable, Identifiable, Equatable {
         self.timestamp = Date()
         self.step = step
         self.appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-        self.iosVersion = UIDevice.current.systemVersion
+        self.iosVersion = ProcessInfo.processInfo.operatingSystemVersionString
         self.appBundleID = appBundleID
         self.extensionBundleID = extensionBundleID
         self.extensionEmbedded = extensionEmbedded
