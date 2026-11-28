@@ -3,6 +3,10 @@
 Workflow: `.github/workflows/ios-build.yml`. Runs on `macos-15` with Xcode 16.2.
 It is triggered by a push to `main` or manually via `workflow_dispatch`.
 
+Two jobs:
+- `compile-check` — always runs, builds with signing disabled so Swift/compile errors surface without any secrets.
+- `signed-ipa` — only runs when repository variable `ENABLE_SIGNED_BUILD` equals `true`; produces the IPA.
+
 ## Important limitations
 - macOS runners are free for public repositories only. For a private repo this consumes GitHub Actions minutes.
 - The `packet-tunnel-provider` entitlement is **not granted by default**. Your App ID must have it approved by Apple and both provisioning profiles must contain it. Without that, the archive will fail at codesign no matter what the workflow does.
@@ -28,6 +32,7 @@ First run (`46098606975`) failed at "Decode signing assets" with `Missing secret
 | `TUNNEL_PROFILE_NAME` | Provisioning profile name for the tunnel extension target |
 | `SIGNING_IDENTITY` | Optional, defaults to `iPhone Developer`; use `iPhone Distribution` for distribution certs |
 | `EXPORT_METHOD` | Optional, defaults to `development`; use `ad-hoc` or `app-store` as appropriate |
+| `ENABLE_SIGNED_BUILD` | Set to `true` to enable the signed IPA job; leave unset while fixing compile errors |
 
 ## Output
 On success the IPA is attached to the workflow run as artifact `TikFlow-IPA`.

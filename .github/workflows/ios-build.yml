@@ -6,10 +6,53 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  compile-check:
+    name: Compile check (no signing)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '16.2'
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TikFlow.xcodeproj \
+            -scheme TikFlow \
+            -configuration Debug \
+            -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_BITCODE=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/compile.log"
+
+      - name: Upload compile log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-log
+          path: ${{ runner.temp }}/compile.log
+          if-no-files-found: ignore
+
+  signed-ipa:
+    name: Signed IPA
+    needs: compile-check
+    if: vars.ENABLE_SIGNED_BUILD == 'true'
     runs-on: macos-15
     timeout-minutes: 45
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
