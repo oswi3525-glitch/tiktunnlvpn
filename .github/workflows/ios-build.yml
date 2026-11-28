@@ -28,6 +28,21 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
+      - name: Prepare simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes
+          RUNTIME=$(xcrun simctl list runtimes | awk '/iOS [0-9]/ {print $NF}' | tail -1)
+          echo "Using runtime: $RUNTIME"
+          if [ -z "$RUNTIME" ]; then
+            xcodebuild -downloadPlatform iOS
+            RUNTIME=$(xcrun simctl list runtimes | awk '/iOS [0-9]/ {print $NF}' | tail -1)
+          fi
+          if ! xcrun simctl list devices | grep -q 'TikFlowTest'; then
+            xcrun simctl create TikFlowTest "iPhone 16" "$RUNTIME"
+          fi
+          xcrun simctl list devices available
+
       - name: Run unit tests
         run: |
           set -o pipefail
@@ -35,7 +50,7 @@ jobs:
             -project TikFlow.xcodeproj \
             -scheme TikFlow \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,OS=latest,name=iPhone 16' \
+            -destination 'platform=iOS Simulator,name=TikFlowTest' \
             -only-testing:TikFlowTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
