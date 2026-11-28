@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var unlocked = false
 
     var body: some View {
@@ -15,7 +16,7 @@ struct RootView: View {
                 }
             case .authenticating:
                 ZStack {
-                    Color.tfBackground.ignoresSafeArea()
+                    TFTheme.background(scheme).ignoresSafeArea()
                     VStack(spacing: 16) {
                         ProgressView()
                         Text("Đang xác thực phiên…").foregroundStyle(.secondary)
@@ -51,7 +52,7 @@ struct RootView: View {
 
     private var lockedView: some View {
         ZStack {
-            Color.tfBackground.ignoresSafeArea()
+            TFTheme.background(scheme).ignoresSafeArea()
             VStack(spacing: 22) {
                 Image("ShieldSecure").resizable().scaledToFit().frame(width: 72, height: 72)
                 Text("Ứng dụng đang khóa").font(.title2.bold())

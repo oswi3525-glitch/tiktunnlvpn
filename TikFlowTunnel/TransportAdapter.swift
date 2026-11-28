@@ -100,7 +100,17 @@ final class VLESSSession: @unchecked Sendable {
             throw TransportError.authFailed("UUID không hợp lệ")
         }
         withUnsafeBytes(of: uuidBytes.uuid) { header.append(contentsOf: $0) }
-        header.append(0x00)
+        var addons = Data()
+        if let flow = config.flow, !flow.isEmpty, flow.lowercased() != "none" {
+            let bytes = Array(flow.utf8)
+            if bytes.count <= 255 {
+                addons.append(0x0A)
+                addons.append(UInt8(bytes.count))
+                addons.append(contentsOf: bytes)
+            }
+        }
+        header.append(UInt8(addons.count))
+        header.append(addons)
         header.append(command.rawValue)
         var bePort = destination.port.bigEndian
         withUnsafeBytes(of: &bePort) { header.append(contentsOf: $0) }

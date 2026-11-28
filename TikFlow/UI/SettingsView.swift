@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("tikflow.theme") private var theme = "dark"
     @State private var info: String?
     @State private var busy = false
     @State private var showPinInput = false
@@ -12,6 +13,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             List {
+                Section(header: Text("Giao diện")) {
+                    Picker("Chủ đề", selection: $theme) {
+                        Text("Tối").tag("dark")
+                        Text("Sáng").tag("light")
+                        Text("Hệ thống").tag("system")
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Section(header: Text("Tài khoản")) {
                     HStack { Text("Username"); Spacer(); Text(username).foregroundStyle(.secondary) }
                     HStack { Text("Vai trò"); Spacer(); Text(role).foregroundStyle(.secondary) }

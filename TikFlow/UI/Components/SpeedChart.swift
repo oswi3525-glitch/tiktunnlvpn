@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SpeedChart: View {
+    @Environment(\.colorScheme) private var scheme
     let down: [Double]
     let up: [Double]
 
@@ -9,7 +10,7 @@ struct SpeedChart: View {
             let w = size.width
             let h = size.height
             let maxV = max(1, (down + up).max() ?? 1)
-            drawLine(&context, values: down, color: .tfAccent, w: w, h: h, maxV: maxV)
+            drawLine(&context, values: down, color: TFTheme.accent(scheme), w: w, h: h, maxV: maxV)
             drawLine(&context, values: up, color: .tfSuccess, w: w, h: h, maxV: maxV)
         }
         .frame(height: 110)

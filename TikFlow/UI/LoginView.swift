@@ -2,13 +2,14 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var username = ""
     @State private var password = ""
     @State private var busy = false
 
     var body: some View {
         ZStack {
-            Color.tfBackground.ignoresSafeArea()
+            TFTheme.background(scheme).ignoresSafeArea()
             VStack(spacing: 28) {
                 Spacer()
                 VStack(spacing: 8) {
@@ -50,7 +51,7 @@ struct LoginView: View {
                     .disabled(busy || username.isEmpty || password.isEmpty)
                 }
                 .padding(22)
-                .background(.tfPanel, in: RoundedRectangle(cornerRadius: 18))
+                .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 18))
 
                 Text("Phiên được lưu trong Keychain. Mật khẩu không bao giờ được lưu.")
                     .font(.caption2)

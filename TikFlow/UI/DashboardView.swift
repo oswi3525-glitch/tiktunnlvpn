@@ -3,6 +3,7 @@ import UIKit
 
 struct DashboardView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var showSettings = false
     @State private var showDataUsage = false
 
@@ -19,17 +20,28 @@ struct DashboardView: View {
                     quotaSection
                     SpeedChart(down: state.metrics.downHistory, up: state.metrics.upHistory)
                         .padding(14)
-                        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+                        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
                     statsGrid
                     serverSection
                     securitySection
-                    if let err = state.configError ?? state.vpn.lastError {
-                        Text(err).font(.footnote).foregroundStyle(.tfDanger)
+                    if let err = activeError {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(err).font(.footnote)
+                        }
+                        .foregroundStyle(.tfDanger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
                 .padding(20)
             }
-            .background(Color.tfBackground.ignoresSafeArea())
+            .refreshable {
+                await state.metrics.refreshQuota()
+                await state.metrics.measureRTT()
+            }
+            .background(TFTheme.background(scheme).ignoresSafeArea())
             .navigationTitle("TikFlow VPN")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -57,11 +69,12 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(16)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var connectButton: some View {
         Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             if phase == .connected || phase == .reconnecting {
                 state.disconnect()
             } else {
@@ -70,10 +83,10 @@ struct DashboardView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(phase == .connected ? Color.tfDanger.opacity(0.18) : Color.tfAccent.opacity(0.18))
+                    .fill(phase == .connected ? Color.tfDanger.opacity(0.18) : TFTheme.accent(scheme).opacity(0.18))
                     .frame(width: 150, height: 150)
                 Circle()
-                    .fill(phase == .connected ? Color.tfDanger : Color.tfAccent)
+                    .fill(phase == .connected ? Color.tfDanger : TFTheme.accent(scheme))
                     .frame(width: 122, height: 122)
                 VStack(spacing: 4) {
                     Image(systemName: phase == .connected ? "power" : "paperplane.fill")
@@ -101,7 +114,7 @@ struct DashboardView: View {
             HStack(spacing: 12) {
                 metricCard(title: "Ping", value: state.metrics.rttMs > 0 ? String(format: "%.0f ms", state.metrics.rttMs) : "—",
                            color: state.metrics.rttMs > 0 && state.metrics.rttMs < 150 ? .tfSuccess : .tfWarning)
-                metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: .tfAccent)
+                metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: TFTheme.accent(scheme))
                 metricCard(title: "Upload", value: formatSpeed(m.upSpeedBps), color: .tfSuccess)
             }
         }
@@ -127,7 +140,7 @@ struct DashboardView: View {
             }
             if quota > 0 {
                 ProgressView(value: pct)
-                    .tint(pct > 0.9 ? .tfDanger : pct > 0.75 ? .tfWarning : .tfAccent)
+                    .tint(pct > 0.9 ? Color.tfDanger : pct > 0.75 ? Color.tfWarning : TFTheme.accent(scheme))
                 HStack {
                     Text("Đã dùng \(formatBytes(UInt64(max(0, used)))) / \(formatBytes(UInt64(quota)))")
                     Spacer()
@@ -146,7 +159,7 @@ struct DashboardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var statsGrid: some View {
@@ -163,7 +176,7 @@ struct DashboardView: View {
             }
         }
         .padding(14)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var serverSection: some View {
@@ -201,7 +214,7 @@ struct DashboardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var securitySection: some View {
@@ -217,7 +230,7 @@ struct DashboardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func metricCard(title: String, value: String, color: Color) -> some View {
@@ -228,7 +241,7 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(12)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 14))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func statCell(_ k: String, _ v: String) -> some View {
@@ -238,7 +251,7 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(.tfPanelLight, in: RoundedRectangle(cornerRadius: 10))
+        .background(TFTheme.panelLight(scheme), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func statRow(_ k: String, _ v: String) -> some View {
@@ -257,6 +270,14 @@ struct DashboardView: View {
         case .error: return .tfDanger
         default: return .tfMuted
         }
+    }
+
+    private var activeError: String? {
+        if let e = state.configError, !e.isEmpty { return e }
+        if let e = state.vpn.lastError, !e.isEmpty { return e }
+        if phase == .connected || phase == .reconnecting,
+           let e = m.lastError, !e.isEmpty { return e }
+        return nil
     }
 
     private var shortUUID: String {

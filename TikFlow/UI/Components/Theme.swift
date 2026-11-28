@@ -1,5 +1,27 @@
 import SwiftUI
 
+enum TFTheme {
+    static func background(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x07161C) : Color(hex: 0xF4F7FB)
+    }
+
+    static func panel(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x0D242C) : Color(hex: 0xFFFFFF)
+    }
+
+    static func panelLight(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x12313B) : Color(hex: 0xEAF0F7)
+    }
+
+    static func accent(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x2FC3C7) : Color(hex: 0x0E8A93)
+    }
+
+    static func text(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0xE8EEF5) : Color(hex: 0x12212B)
+    }
+}
+
 extension Color {
     static let tfBackground = Color(hex: 0x07161C)
     static let tfPanel = Color(hex: 0x0D242C)
@@ -21,22 +43,26 @@ extension Color {
 }
 
 struct TFPrimaryButton: ButtonStyle {
+    @Environment(\.colorScheme) var scheme
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.vertical, 14)
             .foregroundStyle(.white)
-            .background(Color.tfAccent, in: RoundedRectangle(cornerRadius: 12))
+            .background(TFTheme.accent(scheme), in: RoundedRectangle(cornerRadius: 12))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
 struct TFFieldStyle: TextFieldStyle {
+    @Environment(\.colorScheme) var scheme
+
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
             .padding(12)
-            .foregroundStyle(.tfText)
-            .background(Color.tfPanelLight, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.tfPanelLight, lineWidth: 1))
+            .foregroundStyle(TFTheme.text(scheme))
+            .background(TFTheme.panelLight(scheme), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(TFTheme.panelLight(scheme), lineWidth: 1))
     }
 }
 

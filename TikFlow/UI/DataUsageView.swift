@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DataUsageView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State private var refreshing = false
 
@@ -22,7 +23,7 @@ struct DataUsageView: View {
                 }
                 .padding(20)
             }
-            .background(Color.tfBackground.ignoresSafeArea())
+            .background(TFTheme.background(scheme).ignoresSafeArea())
             .navigationTitle("Dung lượng")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -54,7 +55,7 @@ struct DataUsageView: View {
                     Text("Còn lại").font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack {
-                    Text(bytes(used)).font(.system(size: 22, weight: .bold)).foregroundStyle(.tfAccent)
+                    Text(bytes(used)).font(.system(size: 22, weight: .bold)).foregroundStyle(TFTheme.accent(scheme))
                     Text("Đã dùng").font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack {
@@ -64,7 +65,7 @@ struct DataUsageView: View {
             }
             if quota > 0 {
                 let pct = min(1, max(0, Double(used) / Double(quota)))
-                ProgressView(value: pct).tint(pct > 0.9 ? .tfDanger : .tfAccent)
+                ProgressView(value: pct).tint(pct > 0.9 ? Color.tfDanger : TFTheme.accent(scheme))
             }
             if let expiry = user?.expiresAt {
                 Text("Hết hạn: \(expiry)").font(.caption2).foregroundStyle(.secondary)
@@ -72,7 +73,7 @@ struct DataUsageView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(18)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 18))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var breakdown: some View {
@@ -90,7 +91,7 @@ struct DataUsageView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+        .background(TFTheme.panel(scheme), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var history: some View {
@@ -111,7 +112,7 @@ struct DataUsageView: View {
                         }
                         HStack {
                             Text(String(format: "%.0f ms", test.pingMs))
-                            Text(String(format: "↓ %.1f Mbps", test.downloadMbps)).foregroundStyle(.tfAccent)
+                            Text(String(format: "↓ %.1f Mbps", test.downloadMbps)).foregroundStyle(TFTheme.accent(scheme))
                             Text(String(format: "↑ %.1f Mbps", test.uploadMbps)).foregroundStyle(.tfSuccess)
                             Spacer()
                             Text(bytes(Int64(test.bytesUsed))).foregroundStyle(.secondary)
@@ -119,7 +120,7 @@ struct DataUsageView: View {
                         .font(.caption)
                     }
                     .padding(10)
-                    .background(.tfPanelLight, in: RoundedRectangle(cornerRadius: 10))
+                    .background(TFTheme.panelLight(scheme), in: RoundedRectangle(cornerRadius: 10))
                 }
             }
         }
