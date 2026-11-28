@@ -25,7 +25,7 @@ struct VPNConfigService {
             agentHash: deviceHash(),
             clientVersion: "2.2.0"
         )
-        guard let body = api.encode(profile) else { return }
+        guard let body = await api.encode(profile) else { return }
         try? await api.rawRequest("/api/friend/devices/register", method: "POST", body: body)
     }
 

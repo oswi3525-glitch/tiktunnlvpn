@@ -40,7 +40,7 @@ struct SelectiveCompressor {
         guard data.count >= config.minBytes else { return false }
         if data.count >= 2 {
             let b0 = data[0], b1 = data[1]
-            let known = [0x1F, 0x8B, 0x78, 0x50, 0x4B, 0xFD, 0x37, 0x7A]
+            let known: [UInt8] = [0x1F, 0x8B, 0x78, 0x50, 0x4B, 0xFD, 0x37, 0x7A]
             if known.contains(b0) && known.contains(b1) { return false }
         }
         let sample = data.prefix(512)

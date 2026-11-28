@@ -86,7 +86,7 @@ actor APIClient {
 
     private func perform(_ req: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await session.dataTask(for: req)
+            return try await session.data(for: req)
         } catch {
             throw APIError.transport(error.localizedDescription)
         }

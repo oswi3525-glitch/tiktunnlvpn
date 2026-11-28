@@ -97,7 +97,7 @@ struct DashboardView: View {
     }
 
     private var statsGrid: some View {
-        let totalUsed = state.metrics.serverLive?.usedBytes ?? (m.bytesIn + m.bytesOut)
+        let totalUsed: UInt64 = state.metrics.serverLive.map { UInt64(max(0, $0.usedBytes)) } ?? (m.bytesIn + m.bytesOut)
         return VStack(alignment: .leading, spacing: 10) {
             Text("Thống kê kết nối").font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -193,7 +193,7 @@ struct DashboardView: View {
         return mbps >= 1 ? String(format: "%.1f Mb/s", mbps) : String(format: "%.0f KB/s", bps / 1000)
     }
 
-    private func formatBytes(_ b: Int64) -> String {
+    private func formatBytes(_ b: UInt64) -> String {
         let d = Double(b)
         if d >= 1e9 { return String(format: "%.2f GB", d / 1e9) }
         if d >= 1e6 { return String(format: "%.1f MB", d / 1e6) }

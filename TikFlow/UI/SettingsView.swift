@@ -9,9 +9,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             List {
-                Section("Tài khoản") {
-                    HStack { Text("Username"); Spacer(); Text(state.auth.username).foregroundStyle(.secondary) }
-                    HStack { Text("Vai trò"); Spacer(); Text(state.auth.role).foregroundStyle(.secondary) }
+                Section(header: Text("Tài khoản")) {
+                    HStack { Text("Username"); Spacer(); Text(username).foregroundStyle(.secondary) }
+                    HStack { Text("Vai trò"); Spacer(); Text(role).foregroundStyle(.secondary) }
                     Button("Đăng xuất") {
                         Task {
                             await state.logout()
@@ -20,7 +20,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(.tfDanger)
                 }
-                Section("Kết nối") {
+                Section(header: Text("Kết nối")) {
                     HStack { Text("Device ID"); Spacer(); Text(SharedStore.deviceID()).font(.caption2).foregroundStyle(.secondary) }
                     Button {
                         busy = true
@@ -41,7 +41,7 @@ struct SettingsView: View {
                     }
                     if let info { Text(info).font(.caption).foregroundStyle(.secondary) }
                 }
-                Section("Bảo mật") {
+                Section(header: Text("Bảo mật")) {
                     Text("Session và token được lưu trong Keychain với thuộc tính WhenUnlockedThisDeviceOnly. Mật khẩu không bao giờ được lưu dưới dạng plaintext.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -55,15 +55,14 @@ struct SettingsView: View {
             }
         }
     }
-}
 
-extension AuthService {
-    var username: String {
-        if case .signedIn(_, let u) = state { return u }
+    private var username: String {
+        if case .signedIn(_, let u) = state.auth.state { return u }
         return "—"
     }
-    var role: String {
-        if case .signedIn(let r, _) = state { return r }
+
+    private var role: String {
+        if case .signedIn(let r, _) = state.auth.state { return r }
         return "—"
     }
 }

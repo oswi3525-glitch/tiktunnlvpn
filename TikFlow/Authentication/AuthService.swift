@@ -1,6 +1,6 @@
 import Foundation
 
-enum AuthState: Sendable {
+enum AuthState: Sendable, Equatable {
     case signedOut
     case authenticating
     case signedIn(role: String, username: String)

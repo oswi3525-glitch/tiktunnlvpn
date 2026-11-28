@@ -1,5 +1,5 @@
 import Foundation
-import NetworkExtension
+@preconcurrency import NetworkExtension
 
 enum VPNManagerError: LocalizedError {
     case noConfiguration
@@ -87,13 +87,13 @@ final class VPNManager: ObservableObject {
     func send(_ message: [String: Any]) async -> [String: Any]? {
         guard let session = manager?.connection as? NETunnelProviderSession else { return nil }
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
-        do {
-            let result = try await session.sendProviderMessage(data)
-            guard let result else { return nil }
-            return try JSONSerialization.jsonObject(with: result) as? [String: Any]
-        } catch {
-            return nil
+        let result: Data? = await withCheckedContinuation { cont in
+            session.sendProviderMessage(data) { response in
+                cont.resume(returning: response)
+            }
         }
+        guard let result else { return nil }
+        return try? JSONSerialization.jsonObject(with: result) as? [String: Any]
     }
 
     private func ensureManager() async throws -> NETunnelProviderManager {

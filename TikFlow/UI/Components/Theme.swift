@@ -47,3 +47,15 @@ extension TextFieldStyle where Self == TFFieldStyle {
 extension ButtonStyle where Self == TFPrimaryButton {
     static var tfPrimary: TFPrimaryButton { TFPrimaryButton() }
 }
+
+extension ShapeStyle where Self == Color {
+    static var tfBackground: Color { Color.tfBackground }
+    static var tfPanel: Color { Color.tfPanel }
+    static var tfPanelLight: Color { Color.tfPanelLight }
+    static var tfAccent: Color { Color.tfAccent }
+    static var tfSuccess: Color { Color.tfSuccess }
+    static var tfWarning: Color { Color.tfWarning }
+    static var tfDanger: Color { Color.tfDanger }
+    static var tfText: Color { Color.tfText }
+    static var tfMuted: Color { Color.tfMuted }
+}
