@@ -36,12 +36,15 @@ final class AuthService: ObservableObject {
             let res = try await api.login(username: u, password: password)
             let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
             if me.ok == false { throw APIError.unauthorized }
-            var s = StoredSession.load()
-            s?.csrf = me.csrf ?? s?.csrf ?? ""
-            s?.username = me.username ?? u
-            s?.role = me.role ?? res.role ?? s?.role ?? "friend"
-            try? s?.save()
-            state = .signedIn(role: me.role ?? res.role ?? s?.role ?? "friend", username: me.username ?? u)
+            var stored = StoredSession.load()
+            let resolvedCSRF = me.csrf ?? stored?.csrf ?? ""
+            let resolvedUsername = me.username ?? u
+            let resolvedRole = me.role ?? res.role ?? stored?.role ?? "friend"
+            stored?.csrf = resolvedCSRF
+            stored?.username = resolvedUsername
+            stored?.role = resolvedRole
+            try? stored?.save()
+            state = .signedIn(role: resolvedRole, username: resolvedUsername)
         } catch {
             StoredSession.clear()
             state = .signedOut
