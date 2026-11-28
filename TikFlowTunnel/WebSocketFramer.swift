@@ -66,8 +66,9 @@ final class WebSocketFramer {
         return out
     }
 
-    func feed(_ data: Data) {
+    func feed(_ data: Data) throws {
         readBuffer.append(data)
+        guard readBuffer.count <= 1 << 20 else { throw WebSocketError.tooLarge }
     }
 
     func nextFrame() throws -> Data? {

@@ -32,7 +32,10 @@ final class MetricsStore: ObservableObject {
                 self.tick += 1
                 Task {
                     await self.refreshServer()
-                    if self.tick % 10 == 0 { await self.refreshQuota() }
+                    if self.tick % 10 == 0 {
+                        await self.refreshQuota()
+                        await self.measureRTT()
+                    }
                 }
             }
         Task {

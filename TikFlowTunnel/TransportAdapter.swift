@@ -141,7 +141,7 @@ final class VLESSSession: @unchecked Sendable {
                 continue
             }
             let chunk = try await readRaw(minimum: 1, max: max)
-            framer.feed(chunk)
+            try framer.feed(chunk)
         }
     }
 
@@ -159,6 +159,7 @@ final class VLESSSession: @unchecked Sendable {
         let chunk = try await connection.receiveAsync(min: minimum, max: max)
         if rawBuffer.isEmpty { return chunk }
         rawBuffer.append(chunk)
+        guard rawBuffer.count <= 1 << 20 else { throw TransportError.closed }
         let n = min(max, rawBuffer.count)
         let out = rawBuffer.prefix(n)
         rawBuffer.removeSubrange(0..<n)
@@ -176,6 +177,7 @@ final class VLESSSession: @unchecked Sendable {
         while true {
             let chunk = try await connection.receiveAsync(min: 1, max: 8192)
             rawBuffer.append(chunk)
+            guard rawBuffer.count <= 1 << 16 else { throw WebSocketError.tooLarge }
             if let range = rawBuffer.range(of: marker) {
                 let end = range.lowerBound + marker.count
                 let out = rawBuffer.prefix(end)

@@ -34,11 +34,14 @@ final class AuthService: ObservableObject {
         lastError = nil
         do {
             let res = try await api.login(username: u, password: password)
-            if res.ok == false {
-                throw APIError.server(res.error ?? "Đăng nhập thất bại")
-            }
-            let s = StoredSession.load()
-            state = .signedIn(role: res.role ?? s?.role ?? "friend", username: u)
+            let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
+            if me.ok == false { throw APIError.unauthorized }
+            var s = StoredSession.load()
+            s?.csrf = me.csrf ?? s?.csrf ?? ""
+            s?.username = me.username ?? u
+            s?.role = me.role ?? res.role ?? s?.role ?? "friend"
+            try? s?.save()
+            state = .signedIn(role: me.role ?? res.role ?? s?.role ?? "friend", username: me.username ?? u)
         } catch {
             StoredSession.clear()
             state = .signedOut
@@ -53,7 +56,7 @@ final class AuthService: ObservableObject {
         }
         state = .authenticating
         do {
-            let me: MeResponse = try await api.request("/api/auth/me")
+            let me: MeResponse = try await api.request("/api/auth/me", retryOn401: false)
             if me.ok == false { throw APIError.unauthorized }
             var updated = s
             if let csrf = me.csrf, !csrf.isEmpty { updated.csrf = csrf }

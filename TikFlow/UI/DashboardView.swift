@@ -91,11 +91,18 @@ struct DashboardView: View {
     }
 
     private var speedSection: some View {
-        HStack(spacing: 12) {
-            metricCard(title: "Ping", value: state.metrics.rttMs > 0 ? String(format: "%.0f ms", state.metrics.rttMs) : "—",
-                       color: state.metrics.rttMs > 0 && state.metrics.rttMs < 150 ? .tfSuccess : .tfWarning)
-            metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: .tfAccent)
-            metricCard(title: "Upload", value: formatSpeed(m.upSpeedBps), color: .tfSuccess)
+        VStack(spacing: 8) {
+            HStack {
+                Image("SpeedGauge").resizable().frame(width: 22, height: 22)
+                Text("Hiệu năng").font(.headline)
+                Spacer()
+            }
+            HStack(spacing: 12) {
+                metricCard(title: "Ping", value: state.metrics.rttMs > 0 ? String(format: "%.0f ms", state.metrics.rttMs) : "—",
+                           color: state.metrics.rttMs > 0 && state.metrics.rttMs < 150 ? .tfSuccess : .tfWarning)
+                metricCard(title: "Download", value: formatSpeed(m.downSpeedBps), color: .tfAccent)
+                metricCard(title: "Upload", value: formatSpeed(m.upSpeedBps), color: .tfSuccess)
+            }
         }
     }
 

@@ -70,6 +70,7 @@ actor UDPFlow {
                     var chunk = try await self.session.read()
                     if chunk.isEmpty { break }
                     remainder.append(chunk)
+                    guard remainder.count <= 1 << 20 else { break }
                     while remainder.count >= 2 {
                         let n = Int(remainder[0]) << 8 | Int(remainder[1])
                         guard n > 0 else { remainder.removeSubrange(0..<2); continue }

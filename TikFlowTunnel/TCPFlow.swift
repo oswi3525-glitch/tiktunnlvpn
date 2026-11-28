@@ -170,6 +170,9 @@ actor TCPFlow {
     private func enqueueFromServer(_ data: Data) async {
         pending.append(data)
         flushToClient()
+        if pending.count > 512 * 1024 {
+            await close()
+        }
     }
 
     private func flushToClient() {

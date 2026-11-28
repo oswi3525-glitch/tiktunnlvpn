@@ -10,10 +10,29 @@ enum APIError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unauthorized: return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
-        case .server(let m): return m
+        case .server(let m): return APIError.friendly(m)
         case .transport(let m): return "Không kết nối được máy chủ: \(m)"
         case .invalidResponse: return "Phản hồi máy chủ không hợp lệ"
         case .rateLimited: return "Quá nhiều yêu cầu. Vui lòng thử lại sau."
+        }
+    }
+
+    static func friendly(_ code: String) -> String {
+        switch code.lowercased() {
+        case "invalid_credentials", "bad_credentials", "wrong_password":
+            return "Tên đăng nhập hoặc mật khẩu không đúng"
+        case "user_not_found", "unknown_user":
+            return "Không tìm thấy tài khoản"
+        case "account_disabled", "disabled", "suspended":
+            return "Tài khoản đã bị khóa"
+        case "exhausted", "quota_exceeded", "expired":
+            return "Tài khoản đã hết hạn hoặc hết dung lượng"
+        case "unauthorized":
+            return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại."
+        case "csrf_failed", "bad_csrf", "csrf_mismatch":
+            return "Phiên bảo mật không hợp lệ. Vui lòng đăng nhập lại."
+        default:
+            return code
         }
     }
 }
@@ -25,8 +44,17 @@ actor APIClient {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    init(session: URLSession = URLSession(configuration: .default)) {
-        self.session = session
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.httpCookieStorage = nil
+            config.timeoutIntervalForRequest = 12
+            config.timeoutIntervalForResource = 30
+            config.urlCache = nil
+            self.session = URLSession(configuration: config)
+        }
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
         self.decoder = d
@@ -140,14 +168,18 @@ actor APIClient {
             throw APIError.server(msg.isEmpty ? text : msg)
         }
         let decoded = try decoder.decode(LoginResponse.self, from: data)
+        guard decoded.ok != false else {
+            throw APIError.server(decoded.error ?? "Đăng nhập thất bại")
+        }
         let headerValue = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
         let cookies = Self.cookiePairs(from: headerValue)
         let sessionCookie = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
         guard !sessionCookie.isEmpty else { throw APIError.invalidResponse }
         let csrf = decoded.csrf ?? cookies[TikFlowConstants.csrfCookieName] ?? ""
+        guard !csrf.isEmpty else { throw APIError.invalidResponse }
         let stored = StoredSession(cookie: sessionCookie, csrf: csrf,
                                    username: username, role: decoded.role ?? "friend", expiresAt: nil)
-        try? stored.save()
+        try stored.save()
         return decoded
     }
 

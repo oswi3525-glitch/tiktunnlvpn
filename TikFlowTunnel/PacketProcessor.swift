@@ -109,13 +109,15 @@ final class PacketProcessor: @unchecked Sendable {
         case .tcp:
             guard let seg = try? TCPSegment.parse(parsed.payload) else { return }
             let key = "\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
-            let flow = tcpBox.withValue { v -> TCPFlow in
-                if let existing = v[key] { return existing }
-                let fresh = TCPFlow(config: config, parsed: parsed, segment: seg,
-                                    sendPacket: { [weak self] p in self?.inject(p) },
-                                    onBytes: { _, _ in })
-                v[key] = fresh
-                return fresh
+            let flow: TCPFlow
+            if let existing = tcpBox.withValue({ $0[key] }) {
+                flow = existing
+            } else {
+                guard tcpBox.withValue({ $0.count }) < 512 else { return }
+                flow = TCPFlow(config: config, parsed: parsed, segment: seg,
+                               sendPacket: { [weak self] p in self?.inject(p) },
+                               onBytes: { _, _ in })
+                tcpBox.withValue { $0[key] = flow }
             }
             await flow.handleClient(seg)
             if seg.flags & TCPSegment.fin != 0 || seg.flags & TCPSegment.rst != 0 {
@@ -124,13 +126,15 @@ final class PacketProcessor: @unchecked Sendable {
         case .udp:
             guard let seg = try? UDPSegment.parse(parsed.payload) else { return }
             let key = "udp:\(IPPacket.ipString(parsed.sourceIP)):\(seg.srcPort)->\(IPPacket.ipString(parsed.destinationIP)):\(seg.dstPort)"
-            let flow = udpBox.withValue { v -> UDPFlow in
-                if let existing = v[key] { return existing }
-                let fresh = UDPFlow(config: config, parsed: parsed, segment: seg,
-                                    sendPacket: { [weak self] p in self?.inject(p) },
-                                    onBytes: { _, _ in })
-                v[key] = fresh
-                return fresh
+            let flow: UDPFlow
+            if let existing = udpBox.withValue({ $0[key] }) {
+                flow = existing
+            } else {
+                guard udpBox.withValue({ $0.count }) < 256 else { return }
+                flow = UDPFlow(config: config, parsed: parsed, segment: seg,
+                               sendPacket: { [weak self] p in self?.inject(p) },
+                               onBytes: { _, _ in })
+                udpBox.withValue { $0[key] = flow }
             }
             await flow.send(seg)
         default:
