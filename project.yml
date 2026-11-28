@@ -17,6 +17,9 @@ targets:
   TikFlow:
     type: application
     platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tikflow.vpn
     configFiles:
       Debug: Config/App.xcconfig
       Release: Config/App.xcconfig
@@ -56,6 +59,9 @@ targets:
   TikFlowTunnel:
     type: app-extension
     platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tikflow.vpn.TikFlowTunnel
     configFiles:
       Debug: Config/Tunnel.xcconfig
       Release: Config/Tunnel.xcconfig
@@ -81,6 +87,9 @@ targets:
   TikFlowTests:
     type: bundle.unit-test
     platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tikflow.vpn.tests
     sources:
       - path: Tests
       - path: Shared/VLESSURI.swift
