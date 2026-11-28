@@ -153,11 +153,24 @@ actor APIClient {
 
     private static func cookiePairs(from header: String) -> [String: String] {
         var out: [String: String] = [:]
-        for part in header.split(separator: ",") where part.contains("=") {
-            let kv = part.split(separator: "=", maxSplits: 1)
+        let ns = header as NSString
+        let pattern = ",(?=[^;,=]+=[^;,]*)"
+        var pieces: [String] = []
+        var start = 0
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            for match in regex.matches(in: header, range: NSRange(location: 0, length: ns.length)) {
+                pieces.append(ns.substring(with: NSRange(location: start, length: match.range.location - start)))
+                start = match.range.location + match.range.length
+            }
+        }
+        pieces.append(ns.substring(from: start))
+        for piece in pieces {
+            let first = piece.split(separator: ";", maxSplits: 1).first ?? ""
+            let kv = first.split(separator: "=", maxSplits: 1)
+            guard kv.count == 2 else { continue }
             let key = kv[0].trimmingCharacters(in: .whitespaces)
-            var value = kv[1].trimmingCharacters(in: .whitespaces)
-            if let semi = value.firstIndex(of: ";") { value = String(value[..<semi]) }
+            let value = kv[1].trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty, !value.isEmpty else { continue }
             out[key] = value
         }
         return out

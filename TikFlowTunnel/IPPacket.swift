@@ -51,7 +51,7 @@ enum IPPacket {
             var next = packet[6]
             while next == 0 || next == 43 || next == 44 || next == 60 {
                 guard packet.count >= offset + 2 else { throw IPPacketError.badLength }
-                let len = next == 44 ? 8 : (Int(packet[offset + 1]) + 2) * 8
+                let len = next == 44 ? 8 : (Int(packet[offset + 1]) + 1) * 8
                 guard packet.count >= offset + len else { throw IPPacketError.badLength }
                 next = packet[offset]
                 offset += len

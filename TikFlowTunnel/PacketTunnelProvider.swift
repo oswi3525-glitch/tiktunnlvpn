@@ -9,6 +9,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var pathMonitor: NWPathMonitor?
     private var watchdogTask: Task<Void, Never>?
     private var lastPath: String = ""
+    private var reconnectStartedAt: Date?
 
     override func startTunnel(options: [String: NSObject]? = nil,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -108,6 +109,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if path.status == .satisfied {
                 self.reasserting = true
                 self.metrics.noteReconnect()
+                self.reconnectStartedAt = Date()
                 self.metrics.set(phase: "reconnecting")
                 Task { @MainActor in
                     self.processor?.stop()
@@ -116,9 +118,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.processor = p
                     p.start()
                     self.metrics.set(phase: "connected")
+                    self.reconnectStartedAt = nil
                     self.reasserting = false
                 }
             } else {
+                self.reconnectStartedAt = self.reconnectStartedAt ?? Date()
                 self.metrics.set(phase: "reconnecting")
             }
         }
@@ -130,10 +134,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let self else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                let snapshot = self.metrics.snapshot()
-                let stalled = snapshot.phase == "connected" && snapshot.packetsIn == 0 && snapshot.packetsOut == 0
-                if stalled {
-                    self.metrics.set(error: "Tunnel không có lưu lượng trong 5s đầu")
+                if let started = self.reconnectStartedAt,
+                   Date().timeIntervalSince(started) > 30,
+                   self.metrics.snapshot().phase == "reconnecting" {
+                    self.metrics.set(error: "Không khôi phục được tunnel sau 30s")
+                    self.reconnectStartedAt = nil
                 }
             }
         }

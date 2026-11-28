@@ -145,12 +145,23 @@ final class PacketProcessor: @unchecked Sendable {
             await flow.close()
             _ = udpBox.withValue { $0.removeValue(forKey: key) }
         }
+        let tcpCandidates = tcpBox.withValue { Array($0) }
+        for (key, flow) in tcpCandidates {
+            guard await flow.isIdle else { continue }
+            await flow.close()
+            _ = tcpBox.withValue { $0.removeValue(forKey: key) }
+        }
         let overLimit = udpBox.withValue { $0.count > 256 } || tcpBox.withValue { $0.count > 512 }
         if overLimit {
             let extra = udpBox.withValue { Array($0) }
             for (key, flow) in extra {
                 await flow.close()
                 _ = udpBox.withValue { $0.removeValue(forKey: key) }
+            }
+            let tcpExtra = tcpBox.withValue { Array($0) }
+            for (key, flow) in tcpExtra {
+                await flow.close()
+                _ = tcpBox.withValue { $0.removeValue(forKey: key) }
             }
         }
     }

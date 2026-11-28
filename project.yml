@@ -78,11 +78,27 @@ targets:
         com.apple.security.application-groups:
           - group.com.tikflow.vpn
 
+  TikFlowTests:
+    type: unit-test-bundle
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Shared/VLESSURI.swift
+      - path: Shared/TunnelModels.swift
+      - path: TikFlow/Compression/SelectiveCompressor.swift
+      - path: TikFlowTunnel/IPPacket.swift
+    dependencies:
+      - target: TikFlow
+
 schemes:
   TikFlow:
     build:
       targets:
         TikFlow: all
         TikFlowTunnel: all
+        TikFlowTests: all
+    test:
+      targets:
+        - TikFlowTests
     archive:
       revealArchiveInOrganizer: true

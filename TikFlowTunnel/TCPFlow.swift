@@ -61,6 +61,7 @@ actor TCPFlow {
     private var pending = Data()
     private var readTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
+    private var lastActivity = Date()
     private var closed = false
 
     private enum State { case idle, synReceived, established, closing, closed }
@@ -81,13 +82,20 @@ actor TCPFlow {
 
     var key: String { "\(IPPacket.ipString(clientIP)):\(clientPort)->\(IPPacket.ipString(targetIP)):\(targetPort)" }
 
+    var isIdle: Bool { Date().timeIntervalSince(lastActivity) > 120 }
+
     func handleClient(_ segment: TCPSegment) async {
         guard !closed else { return }
+        lastActivity = Date()
         if segment.flags & TCPSegment.rst != 0 {
             await close()
             return
         }
         if segment.flags & TCPSegment.syn != 0 {
+            if state != .idle {
+                emit(payload: Data(), flags: TCPSegment.syn | TCPSegment.ack, seq: serverISN, ack: clientNext)
+                return
+            }
             clientNext = segment.seq &+ 1
             serverISN = UInt32.random(in: 1...UInt32.max)
             serverNext = serverISN &+ 1

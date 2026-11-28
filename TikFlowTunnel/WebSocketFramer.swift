@@ -4,12 +4,14 @@ enum WebSocketError: LocalizedError {
     case badResponse(String)
     case unexpectedFrame
     case tooLarge
+    case closed
 
     var errorDescription: String? {
         switch self {
         case .badResponse(let m): return "WebSocket handshake thất bại: \(m)"
         case .unexpectedFrame: return "Frame WebSocket không hợp lệ"
         case .tooLarge: return "Frame WebSocket quá lớn"
+        case .closed: return "Server đã đóng WebSocket"
         }
     }
 }
@@ -107,7 +109,9 @@ final class WebSocketFramer {
             throw WebSocketError.unexpectedFrame
         case 0x9:
             return Data()
-        case 0xA, 0x8:
+        case 0x8:
+            throw WebSocketError.closed
+        case 0xA:
             return Data()
         default:
             throw WebSocketError.unexpectedFrame
