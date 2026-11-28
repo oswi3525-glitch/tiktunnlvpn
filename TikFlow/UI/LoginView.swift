@@ -12,9 +12,10 @@ struct LoginView: View {
             VStack(spacing: 28) {
                 Spacer()
                 VStack(spacing: 8) {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 46, weight: .semibold))
-                        .foregroundStyle(.tfAccent)
+                    Image("LogoMark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 64, height: 64)
                     Text("TikFlow VPN").font(.largeTitle.bold())
                     Text("Đăng nhập để tiếp tục").foregroundStyle(.secondary)
                 }

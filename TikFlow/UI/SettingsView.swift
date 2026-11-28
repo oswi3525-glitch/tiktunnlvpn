@@ -5,6 +5,9 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var info: String?
     @State private var busy = false
+    @State private var showPinInput = false
+    @State private var pinInput = ""
+    @State private var pinError: String?
 
     var body: some View {
         NavigationView {
@@ -42,9 +45,31 @@ struct SettingsView: View {
                     if let info { Text(info).font(.caption).foregroundStyle(.secondary) }
                 }
                 Section(header: Text("Bảo mật")) {
+                    Toggle("Khóa app bằng Face ID / PIN", isOn: Binding(
+                        get: { AppLock.isEnabled },
+                        set: { AppLock.setEnabled($0) }
+                    ))
                     Text("Session và token được lưu trong Keychain với thuộc tính WhenUnlockedThisDeviceOnly. Mật khẩu không bao giờ được lưu dưới dạng plaintext.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                Section(header: Text("Certificate pinning")) {
+                    let pins = PinningStore.shared.hashes()
+                    if pins.isEmpty {
+                        Text("Chưa có pin. TLS vẫn xác thực bằng hệ thống.").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(pins, id: \.self) { hash in
+                            HStack {
+                                Text(hash.prefix(16) + "…").font(.caption2)
+                                Spacer()
+                                Button("Xóa") { PinningStore.shared.remove(hash: hash) }
+                            }
+                        }
+                    }
+                    Button("Thêm SHA-256 public key") { showPinInput = true }
+                    if let pinError { Text(pinError).font(.caption2).foregroundStyle(.tfDanger) }
+                    Text("Pin là hash SPKI của certificate server. Khi có pin, handshake chỉ thành công nếu khớp.")
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")
@@ -52,6 +77,21 @@ struct SettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .alert("Thêm pin", isPresented: $showPinInput) {
+                TextField("SHA-256 hex (64 ký tự)", text: $pinInput)
+                Button("Hủy", role: .cancel) { pinInput = "" }
+                Button("Lưu") {
+                    do {
+                        try PinningStore.shared.add(hash: pinInput)
+                        pinInput = ""
+                        pinError = nil
+                    } catch {
+                        pinError = error.localizedDescription
+                    }
+                }
+            } message: {
+                Text("Dán hash SPKI SHA-256 của certificate server.")
             }
         }
     }

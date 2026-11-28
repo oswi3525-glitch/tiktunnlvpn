@@ -10,8 +10,13 @@ final class MetricsStore: ObservableObject {
     @Published var serverError: String?
     @Published var downHistory: [Double] = Array(repeating: 0, count: 40)
     @Published var upHistory: [Double] = Array(repeating: 0, count: 40)
+    @Published var profile: FriendMe?
+    @Published var usage: FriendUsage?
+    @Published var speedtests: [SpeedtestRecord] = []
+    @Published var quotaError: String?
 
     private var timer: AnyCancellable?
+    private var tick = 0
     private let api = APIClient.shared
 
     func start() {
@@ -24,9 +29,16 @@ final class MetricsStore: ObservableObject {
                 self.upHistory.append(self.metrics.upSpeedBps / 1_000_000)
                 if self.downHistory.count > 40 { self.downHistory.removeFirst() }
                 if self.upHistory.count > 40 { self.upHistory.removeFirst() }
-                Task { await self.refreshServer() }
+                self.tick += 1
+                Task {
+                    await self.refreshServer()
+                    if self.tick % 10 == 0 { await self.refreshQuota() }
+                }
             }
-        Task { await self.refreshServer() }
+        Task {
+            await self.refreshServer()
+            await self.refreshQuota()
+        }
     }
 
     func stop() {
@@ -53,6 +65,20 @@ final class MetricsStore: ObservableObject {
         var sum: Double = 0
         for j in 1..<sorted.count { sum += abs(sorted[j] - sorted[j - 1]) }
         jitterMs = sum / Double(sorted.count - 1)
+    }
+
+    func refreshQuota() async {
+        do {
+            let me: FriendMe = try await api.request("/api/friend/me", retryOn401: false)
+            let u: FriendUsage = try await api.request("/api/friend/usage", retryOn401: false)
+            let h: SpeedtestsResponse = try await api.request("/api/friend/speedtests?limit=10", retryOn401: false)
+            profile = me
+            usage = u
+            speedtests = h.tests
+            quotaError = nil
+        } catch {
+            quotaError = error.localizedDescription
+        }
     }
 
     private func refreshServer() async {

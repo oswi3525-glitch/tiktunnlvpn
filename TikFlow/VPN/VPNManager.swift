@@ -88,7 +88,7 @@ final class VPNManager: ObservableObject {
         guard let session = manager?.connection as? NETunnelProviderSession else { return nil }
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
         let result: Data? = await withCheckedContinuation { cont in
-            session.sendProviderMessage(data) { response in
+            try? session.sendProviderMessage(data) { response in
                 cont.resume(returning: response)
             }
         }

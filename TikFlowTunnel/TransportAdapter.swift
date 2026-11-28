@@ -50,10 +50,35 @@ final class VLESSSession: @unchecked Sendable {
                 sec_protocol_options_set_tls_server_name(opts.securityProtocolOptions, bytes)
             }
             sec_protocol_options_set_min_tls_protocol_version(opts.securityProtocolOptions, tls_protocol_version_t.TLSv12)
+            let verifyQueue = DispatchQueue(label: "com.tikflow.tls.verify", qos: .userInitiated)
+            sec_protocol_options_set_verify_block(opts.securityProtocolOptions, { _, trustRef, complete in
+                guard let trust = sec_trust_copy_ref(trustRef) else {
+                    complete(false)
+                    return
+                }
+                let expected = PinningStore.shared.hashes()
+                SecTrustEvaluateAsyncWithError(trust, verifyQueue) { evaluated, trusted, _ in
+                    guard trusted else { complete(false); return }
+                    guard !expected.isEmpty else { complete(true); return }
+                    guard let certificate = SecTrustGetCertificateAtIndex(evaluated, 0),
+                          let fingerprint = PinningStore.fingerprint(certificate: certificate) else {
+                        complete(false)
+                        return
+                    }
+                    complete(expected.contains(fingerprint))
+                }
+            }, verifyQueue)
             params.defaultProtocolStack.applicationProtocols.insert(opts, at: 0)
         } else {
             params = .tcp
         }
+        let tcpOptions = NWProtocolTCP.Options()
+        tcpOptions.enableKeepalive = true
+        tcpOptions.keepaliveIdle = 30
+        tcpOptions.keepaliveCount = 3
+        tcpOptions.keepaliveInterval = 10
+        tcpOptions.noDelay = true
+        params.defaultProtocolStack.internetProtocol = tcpOptions
         params.includePeerToPeer = false
         let host = NWEndpoint.Host(config.address)
         let port = NWEndpoint.Port(rawValue: UInt16(config.port)) ?? 443

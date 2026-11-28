@@ -22,6 +22,7 @@ final class PacketProcessor: @unchecked Sendable {
     private let tcpBox = LockedBox<[String: TCPFlow]>([:])
     private let udpBox = LockedBox<[String: UDPFlow]>([:])
     private let tasksBox = LockedBox<[Task<Void, Never>]>([])
+    private let pendingOut = LockedBox<[Data]>([])
 
     init(config: TunnelConfiguration, packetFlow: NEPacketTunnelFlow, metrics: TunnelMetricsCollector) {
         self.config = config
@@ -51,10 +52,18 @@ final class PacketProcessor: @unchecked Sendable {
                 await self.evictIdle()
             }
         }
-        tasksBox.withValue { $0.append(contentsOf: [read, publish, cleanup]) }
+        let flush = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+                self.flushOut()
+            }
+        }
+        tasksBox.withValue { $0.append(contentsOf: [read, publish, cleanup, flush]) }
     }
 
     func stop() {
+        flushOut()
         let tasks = tasksBox.withValue { $0 }
         for t in tasks { t.cancel() }
         tasksBox.withValue { $0.removeAll() }
@@ -73,9 +82,22 @@ final class PacketProcessor: @unchecked Sendable {
     }
 
     private func inject(_ packet: Data) {
-        let family: Int32 = packet.first.map { $0 >> 4 == 6 ? 30 : 2 } ?? 2
-        packetFlow.writePackets([packet], withProtocols: [NSNumber(value: family)])
+        pendingOut.withValue { $0.append(packet) }
         metrics.record(directionIn: true, bytes: packet.count)
+        if pendingOut.withValue({ $0.count }) >= 16 { flushOut() }
+    }
+
+    private func flushOut() {
+        let batch = pendingOut.withValue { v -> [Data] in
+            let result = v
+            v.removeAll()
+            return result
+        }
+        guard !batch.isEmpty else { return }
+        let protocols: [NSNumber] = batch.map { p in
+            NSNumber(value: p.first.map { $0 >> 4 == 6 ? 30 : 2 } ?? 2)
+        }
+        packetFlow.writePackets(batch, withProtocols: protocols)
     }
 
     private func handle(_ packet: Data) async {

@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var state: AppState
     @State private var showSettings = false
+    @State private var showDataUsage = false
 
     private var m: TunnelMetrics { state.metrics.metrics }
     private var phase: TunnelPhase { state.vpn.phase }
@@ -14,6 +15,7 @@ struct DashboardView: View {
                     statusHeader
                     connectButton
                     speedSection
+                    quotaSection
                     SpeedChart(down: state.metrics.downHistory, up: state.metrics.upHistory)
                         .padding(14)
                         .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
@@ -36,6 +38,7 @@ struct DashboardView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showDataUsage) { DataUsageView() }
         }
     }
 
@@ -96,6 +99,48 @@ struct DashboardView: View {
         }
     }
 
+    private var quotaSection: some View {
+        let quota = state.metrics.profile?.user.quotaBytes ?? 0
+        let used = state.metrics.usage?.usedBytes ?? (state.metrics.serverLive?.usedBytes ?? 0)
+        let remaining = state.metrics.serverLive?.remainingBytes ?? (quota > 0 ? quota - used : 0)
+        let pct = quota > 0 ? min(1, max(0, Double(used) / Double(quota))) : 0
+        let expired = state.metrics.profile?.user.exhausted ?? false
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image("DataChart").resizable().frame(width: 22, height: 22)
+                Text("Dung lượng tài khoản").font(.headline)
+                Spacer()
+                Button("Chi tiết") { showDataUsage = true }.font(.footnote)
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(formatBytes(UInt64(max(0, remaining)))).font(.title2.bold())
+                    .foregroundStyle(remaining <= 0 && quota > 0 ? .tfDanger : .tfSuccess)
+                Text("còn lại").font(.caption).foregroundStyle(.secondary)
+            }
+            if quota > 0 {
+                ProgressView(value: pct)
+                    .tint(pct > 0.9 ? .tfDanger : pct > 0.75 ? .tfWarning : .tfAccent)
+                HStack {
+                    Text("Đã dùng \(formatBytes(UInt64(max(0, used)))) / \(formatBytes(UInt64(quota)))")
+                    Spacer()
+                    Text(String(format: "%.0f%%", pct * 100))
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Text("Gói không giới hạn").font(.caption).foregroundStyle(.secondary)
+            }
+            if expired {
+                Text("Tài khoản đã hết hạn hoặc hết dung lượng").font(.caption).foregroundStyle(.tfDanger)
+            }
+            if let err = state.metrics.quotaError {
+                Text(err).font(.caption2).foregroundStyle(.tfWarning)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.tfPanel, in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private var statsGrid: some View {
         let totalUsed: UInt64 = state.metrics.serverLive.map { UInt64(max(0, $0.usedBytes)) } ?? (m.bytesIn + m.bytesOut)
         return VStack(alignment: .leading, spacing: 10) {
@@ -115,7 +160,10 @@ struct DashboardView: View {
 
     private var serverSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Thông tin server").font(.headline)
+            HStack {
+                Image("ServerNode").resizable().frame(width: 22, height: 22)
+                Text("Thông tin server").font(.headline)
+            }
             statRow("Endpoint", state.config?.address ?? "vn-hn.cldcode.host:23952")
             statRow("Giao thức", "VLESS / \(state.config?.network.rawValue ?? "tcp")")
             statRow("Bảo mật", state.config?.security.rawValue ?? "tls")
@@ -132,7 +180,10 @@ struct DashboardView: View {
 
     private var securitySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Bảo mật").font(.headline)
+            HStack {
+                Image("ShieldSecure").resizable().frame(width: 22, height: 22)
+                Text("Bảo mật").font(.headline)
+            }
             statRow("Session", "Keychain · WhenUnlocked")
             statRow("Mã hóa", "TLS 1.2+ · VLESS UUID")
             statRow("DNS", "1.1.1.1 qua tunnel")

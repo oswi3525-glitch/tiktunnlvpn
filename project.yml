@@ -23,12 +23,15 @@ targets:
     sources:
       - path: TikFlow
       - path: Shared
+      - path: TikFlow/Assets.xcassets
     info:
       path: TikFlow/Info.plist
       properties:
         CFBundleDisplayName: TikFlow VPN
         CFBundleName: TikFlow
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIImageName: LogoMark
+          UIColorName: tfBackground
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSAppTransportSecurity:
